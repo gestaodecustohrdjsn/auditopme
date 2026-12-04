@@ -1,5 +1,5 @@
-const URL_KEY = "auditopme_backend_url";
-const TOKEN_KEY = "auditopme_backend_token";
+const URL_KEY = "https://script.google.com/macros/s/AKfycbxGDM13w848zMqbe4oL9HPvm3I3Ck6q_ZuORg6y3ZHYHUIJSlzWfY7kYWbU5-yTsP5G/exec";
+const TOKEN_KEY = "AKfycbxGDM13w848zMqbe4oL9HPvm3I3Ck6q_ZuORg6y3ZHYHUIJSlzWfY7kYWbU5-yTsP5G";
 
 export function getBackendConfig() {
   return {
