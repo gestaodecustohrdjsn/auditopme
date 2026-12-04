@@ -1,5 +1,5 @@
 const URL_KEY = "https://script.google.com/macros/s/AKfycbxGDM13w848zMqbe4oL9HPvm3I3Ck6q_ZuORg6y3ZHYHUIJSlzWfY7kYWbU5-yTsP5G/exec";
-const TOKEN_KEY = "AKfycbxGDM13w848zMqbe4oL9HPvm3I3Ck6q_ZuORg6y3ZHYHUIJSlzWfY7kYWbU5-yTsP5G";
+const TOKEN_KEY = "d860a4ba-420e-41fb-91b6-1cb042eb8f5fcdeabbc97d48488da42cb297a3a68d09";
 
 export function getBackendConfig() {
   return {
