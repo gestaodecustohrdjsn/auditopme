@@ -61,7 +61,7 @@ async function sendRequest(action, payload = {}, options = {}) {
     payload,
     client: {
       app: "AuditOPME",
-      version: "0.5.2",
+      version: "0.5.3",
       sentAt: new Date().toISOString(),
     },
   };
