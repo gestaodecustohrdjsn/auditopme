@@ -9,6 +9,7 @@ export function initDashboard() {
   initialized = true;
 
   els.auditView = document.querySelector("#audit-view");
+  els.consumptionView = document.querySelector("#consumption-view");
   els.dashboardView = document.querySelector("#dashboard-view");
   els.navButtons = [...document.querySelectorAll("[data-view]")];
   els.form = document.querySelector("#dashboard-filters");
@@ -46,10 +47,15 @@ export function initDashboard() {
 
 function switchView(view) {
   const dashboard = view === "dashboard";
-  els.auditView.classList.toggle("hidden", dashboard);
+  const consumption = view === "consumption";
+  const audit = !dashboard && !consumption;
+
+  els.auditView.classList.toggle("hidden", !audit);
+  els.consumptionView?.classList.toggle("hidden", !consumption);
   els.dashboardView.classList.toggle("hidden", !dashboard);
   els.navButtons.forEach(button => button.classList.toggle("active", button.dataset.view === view));
 
+  window.dispatchEvent(new CustomEvent("auditopme:view-changed", { detail: { view } }));
   if (dashboard) loadDashboard();
 }
 

@@ -1,75 +1,27 @@
-# Arquitetura — AuditOPME v0.4.0
+# Arquitetura — AuditOPME v0.5.0
 
-## Fronteira de dados
+Os fluxos de Auditoria e Consumo compartilham a leitura do PDF e os parsers por fornecedor.
 
-O sistema possui dois modelos conceituais.
-
-### AuditNota
-
-Existe somente no navegador e pode conter tudo que é necessário para conferir o documento:
-
-- paciente;
-- CPF;
-- médicos;
-- dados da NF;
-- cirurgia;
-- itens;
-- validações.
-
-### RegistroCustos
-
-É criado por lista branca a partir da AuditNota e contém somente os dados autorizados a sair do navegador.
-
-O backend ainda executa uma segunda verificação para rejeitar chaves sensíveis caso sejam enviadas por engano.
-
-## Fluxo
-
+## Auditoria
 ```text
-PDF
- ↓
-PDF.js no navegador
- ↓
-Parser do fornecedor/layout
- ↓
-AuditNota completa (memória do navegador)
- ↓
-Auditoria / edição / De-Para / aprovação
- ↓
-RegistroCustos (lista branca)
- ↓
-Apps Script
- ↓
-Validação + duplicidade + lock
- ↓
-Google Sheets
-  ├─ NOTAS
-  ├─ ITENS
-  ├─ AUDITORIA
-  ├─ DEPARA
-  ├─ LAYOUTS
-  └─ CONFIG
+PDF → parser → AuditNota → conferência/edição → RegistroCustos → NOTAS + ITENS
 ```
 
-## Comunicação GitHub Pages → Apps Script
+A base enxuta de auditoria continua sem persistir automaticamente paciente/CPF/médicos.
 
-A v0.3.0 usa POST `text/plain` em modo `no-cors`. Como o navegador não consegue ler diretamente a resposta opaca, cada requisição recebe um UUID.
+## Consumo
+```text
+PDF → parser → validação de consumo
+                   ├─ pronto → id_cirurgia → uma linha por item → CONSUMO
+                   └─ erro → separar pendência → PENDENCIAS_CONSUMO
+```
 
-O Apps Script guarda o resultado por alguns minutos em `CacheService`, e o frontend consulta o resultado via JSONP usando apenas esse UUID.
+No fluxo de consumo, dados do paciente podem ser persistidos porque fazem parte explicitamente da finalidade autorizada dessa importação.
 
-O token de escrita segue somente no corpo do POST e não é colocado na URL.
+## Identificadores
+- `id_lote`: lote de importação;
+- `id_cirurgia`: contexto de uma cirurgia/nota, compartilhado pelos itens;
+- `id_item`: linha individual do consumo;
+- `chave_consumo`: impede duplicidade da mesma NF no fluxo de consumo.
 
-## Concorrência
-
-A importação usa `LockService` para evitar que duas requisições simultâneas gravem a mesma NF entre a conferência de duplicidade e a escrita.
-
-## Datas
-
-Datas da cirurgia e emissão são gravadas como valores de data reais no Google Sheets. A competência é o primeiro dia do mês da cirurgia e recebe formatação `MM/AAAA`.
-
-## Futuro
-
-A camada de token é temporária. Login Google/Microsoft substituirá a autenticação técnica e permitirá preencher `usuario_importacao`, histórico de decisões e perfis de acesso.
-
-## v0.4.0 — Dashboard
-
-O dashboard consulta apenas a base persistida. A ação `dashboard` do Apps Script lê `NOTAS` e `ITENS`, filtra por `data_cirurgia` e retorna apenas agregados necessários à interface. Dados de auditoria temporários não participam da consulta e não são persistidos.
+Os PDFs continuam sem armazenamento automático.

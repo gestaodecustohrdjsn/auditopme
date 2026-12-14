@@ -1,5 +1,5 @@
-const URL_KEY = "https://script.google.com/macros/s/AKfycbxGDM13w848zMqbe4oL9HPvm3I3Ck6q_ZuORg6y3ZHYHUIJSlzWfY7kYWbU5-yTsP5G/exec";
-const TOKEN_KEY = "d860a4ba-420e-41fb-91b6-1cb042eb8f5fcdeabbc97d48488da42cb297a3a68d09";
+const URL_KEY = "auditopme_backend_url";
+const TOKEN_KEY = "auditopme_backend_token";
 
 export function getBackendConfig() {
   return {
@@ -36,7 +36,7 @@ export async function backendRequest(action, payload = {}, options = {}) {
     payload,
     client: {
       app: "AuditOPME",
-      version: "0.4.0",
+      version: "0.5.0",
       sentAt: new Date().toISOString(),
     },
   };
