@@ -220,6 +220,10 @@ function extractItems(normalized, meta) {
 export function parseMedpro(text, file, meta = {}) {
   const normalized = normalizeText(text);
   const compact = compactText(text);
+  // Alguns DANFEs MEDPRO usam "|" no meio dos rótulos das informações
+  // complementares (ex.: DATA|DA CIRURGIA). Para os metadados clínicos,
+  // tratamos esse caractere apenas como separador visual.
+  const complementary = compact.replace(/\|/g, " ");
   const note = emptyAuditNote(file);
 
   note.sistema.layout = LAYOUT_ID;
@@ -240,17 +244,34 @@ export function parseMedpro(text, file, meta = {}) {
     || firstMatch(compact, /EMISSÃO:\s*\d{2}\/\d{2}\/\d{4}\s+VALOR TOTAL:\s*([\d.]+,\d{2})/i);
   note.nota.valorTotal = parseBrazilianNumber(totalRaw);
 
-  note.paciente.nome = cleanSpaces(firstMatch(compact, /NOME DO PACIENTE:\s*(.*?)\s*\/\s*NOME DO MEDICO:/i));
-  note.paciente.cpf = firstMatch(compact, /(?:CPF(?: DO PACIENTE)?|CPF PACIENTE)\s*:?\s*(\d{3}\.?\d{3}\.?\d{3}-?\d{2})/i);
+  note.paciente.nome = cleanSpaces(firstMatch(
+    complementary,
+    /NOME DO PACIENTE:\s*(.*?)\s+NOME DO MEDICO:/i
+  )).replace(/[\s/|;-]+$/, "");
 
-  const doctorsRaw = firstMatch(compact, /NOME DO MEDICO:\s*(.*?)\s*\/\s*DATA\s+DA CIRURGIA:/i);
+  note.paciente.cpf = firstMatch(
+    complementary,
+    /(?:CPF(?: DO PACIENTE)?|CPF PACIENTE)\s*:?\s*(\d{3}\.?\d{3}\.?\d{3}-?\d{2})/i
+  );
+
+  const doctorsRaw = cleanSpaces(firstMatch(
+    complementary,
+    /NOME DO MEDICO:\s*(.*?)\s+DATA\s+DA\s+CIRURGIA:/i
+  )).replace(/[\s/|;-]+$/, "");
+
   note.profissionais.medicos = doctorsRaw
-    ? doctorsRaw.split("/").map(cleanSpaces).filter(Boolean)
+    ? doctorsRaw.split(/\s*\/\s*/).map(cleanSpaces).filter(Boolean)
     : [];
 
-  note.cirurgia.data = firstMatch(compact, /DATA\s+DA CIRURGIA:\s*(\d{2}\/\d{2}\/\d{4})/i);
+  note.cirurgia.data = firstMatch(
+    complementary,
+    /DATA\s+DA\s+CIRURGIA:\s*(\d{2}\/\d{2}\/\d{4})/i
+  );
   note.cirurgia.competencia = formatCompetence(note.cirurgia.data);
-  note.cirurgia.tipoOriginal = cleanSpaces(firstMatch(compact, /-\s*CIRURGIA:\s*(.*?)\s*-\s*PRESTACAO DE SERVICOS/i));
+  note.cirurgia.tipoOriginal = cleanSpaces(firstMatch(
+    complementary,
+    /-?\s*CIRURGIA:\s*(.*?)\s*-?\s*PRESTACAO DE SERVICOS/i
+  ));
   note.cirurgia.tipoPadronizado = note.cirurgia.tipoOriginal;
 
   note.itens = extractItems(normalized, meta);
