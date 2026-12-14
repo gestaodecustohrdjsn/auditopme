@@ -687,7 +687,6 @@ function validateAuditPersistedNote_(note) {
   if (!note.numeroNF) throw new Error('Número da NF obrigatório.');
   if (!parseBrDate_(note.dataCirurgia)) throw new Error('Data da cirurgia inválida na NF ' + note.numeroNF + '.');
   if (!parseBrDate_(note.dataEmissao)) throw new Error('Data de emissão inválida na NF ' + note.numeroNF + '.');
-  if (!note.tipoCirurgia) throw new Error('Tipo de cirurgia obrigatório na NF ' + note.numeroNF + '.');
   if (!note.itens.length) throw new Error('A NF ' + note.numeroNF + ' não possui itens.');
   assertItemSum_(note.itens, note.valorTotal, note.numeroNF);
 }
