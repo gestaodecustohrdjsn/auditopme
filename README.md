@@ -1,30 +1,55 @@
-# AuditOPME v0.5.0
+# AuditOPME v0.5.1
 
-Sistema web para leitura local de DANFEs de OPME, auditoria e importação estruturada para Google Sheets.
+Sistema web para leitura local de DANFEs de OPME, auditoria e importação de consumo para Google Sheets.
 
-## Modos
+## Acesso simplificado
 
-### Auditoria
-Mantém o fluxo existente: leitura, conferência, edição, aprovação/rejeição e importação enxuta para `NOTAS` e `ITENS`.
+A base do Apps Script fica definida no próprio sistema. O usuário não precisa informar URL nem token.
 
-### Importação de consumo
-Novo fluxo operacional:
-- cada nota identificada representa um contexto de cirurgia;
-- cada cirurgia recebe um `id_cirurgia`;
-- cada item recebe um `id_item` e vira uma linha em `CONSUMO`;
-- todos os itens da mesma nota compartilham o mesmo `id_cirurgia`;
-- paciente, CPF e médicos podem ser persistidos em `CONSUMO` quando presentes no PDF;
-- notas com problema podem ser separadas e registradas em `PENDENCIAS_CONSUMO`;
-- o PDF não é armazenado;
-- duplicidade do consumo usa a chave da NF-e ou, sem ela, CNPJ + série + número da NF.
+Ao abrir o AuditOPME, aparece somente um login com **usuário + senha**.
 
-## Atualização do Apps Script
-1. Abra **Extensões > Apps Script** na planilha.
-2. Substitua o `Code.gs` pelo arquivo `apps-script/Code.gs` desta branch.
-3. Execute `setupAuditOPME()` para criar/validar as abas.
-4. Em **Implantar > Gerenciar implantações**, edite a implantação e selecione **Nova versão**.
+Na primeira configuração, execute `setupAuditOPME()` no Apps Script. O log mostrará:
+- usuário padrão: `auditopme`;
+- uma senha temporária gerada automaticamente.
 
-A URL `/exec` pode continuar a mesma.
+Se esquecer ou quiser trocar a senha, execute `renovarAcessoAuditOPME()`.
 
-## Segurança
-URL e token não ficam embutidos no código-fonte. Se um token já tiver sido publicado anteriormente no repositório, execute `renovarTokenAuditOPME()` e use o novo token nos computadores autorizados.
+## Consumo
+
+O fluxo de Consumo foi simplificado:
+- seleciona vários PDFs;
+- somente notas lidas corretamente aparecem na lista;
+- PDFs incompletos entram apenas no contador **Não lidas**;
+- um único botão importa todas as notas prontas;
+- cada item da NF vira uma linha na aba `CONSUMO`;
+- o campo principal é `numero_nf`, repetido em todas as linhas dos itens daquela nota;
+- paciente, CPF, médicos, cirurgia, datas, fornecedor, valores e dados dos itens são persistidos quando disponíveis;
+- duplicidades são bloqueadas por chave da NF-e ou, como fallback, CNPJ + série + número da NF.
+
+Exemplo:
+
+```text
+numero_nf | paciente | cirurgia | data | item
+29842     | Paciente | Cirurgia | ...  | Item 1
+29842     | Paciente | Cirurgia | ...  | Item 2
+```
+
+## Implantação
+
+1. Abra a planilha Google.
+2. Vá em **Extensões > Apps Script**.
+3. Substitua o conteúdo por `apps-script/Code.gs`.
+4. Execute `setupAuditOPME()`.
+5. Copie o usuário e a senha temporária exibidos no log.
+6. Vá em **Implantar > Gerenciar implantações**.
+7. Edite a implantação existente.
+8. Em **Versão**, selecione **Nova versão** e implante.
+9. Abra o AuditOPME e faça login.
+
+Atualizando a implantação existente, a URL `/exec` permanece a mesma e não precisa ser digitada na interface.
+
+## Estrutura de dados
+
+A auditoria continua usando `NOTAS`, `ITENS`, `AUDITORIA` e `DEPARA`.
+
+A importação operacional usa `CONSUMO`, com uma linha por item e o número da NF como referência comum entre as linhas.
