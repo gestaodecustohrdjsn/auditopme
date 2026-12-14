@@ -16,10 +16,17 @@ const failuresCount = document.querySelector("#consumption-failures-count");
 const failuresList = document.querySelector("#consumption-failures-list");
 const copyFailuresButton = document.querySelector("#consumption-copy-failures");
 const clearFailuresButton = document.querySelector("#consumption-clear-failures");
+const fixDialog = document.querySelector("#consumption-fix-dialog");
+const fixForm = document.querySelector("#consumption-fix-form");
+const fixFile = document.querySelector("#consumption-fix-file");
+const fixMessage = document.querySelector("#consumption-fix-message");
+const fixClose = document.querySelector("#consumption-fix-close");
+const fixCancel = document.querySelector("#consumption-fix-cancel");
 
 const state = {
   entries: new Map(),
   sequence: 1,
+  failureSequence: 1,
   loteId: crypto.randomUUID(),
   deparas: [],
   busy: false,
@@ -50,6 +57,10 @@ if (input && selectButton && dropZone) {
   results.addEventListener("click", onResultsClick);
   copyFailuresButton?.addEventListener("click", copyFailureNames);
   clearFailuresButton?.addEventListener("click", clearFailures);
+  failuresList?.addEventListener("click", onFailureAction);
+  fixForm?.addEventListener("submit", saveManualCorrection);
+  fixClose?.addEventListener("click", () => fixDialog?.close());
+  fixCancel?.addEventListener("click", () => fixDialog?.close());
 
   window.addEventListener("auditopme:backend-connected", () => {
     loadDeparas();
@@ -79,10 +90,11 @@ async function handleFiles(files) {
       const assessment = assessConsumption(note);
 
       if (!assessment.ready) {
-        state.failedFiles.push({
-          fileName: file.name,
-          reasons: assessment.errors.length ? assessment.errors : ["Não foi possível validar os campos obrigatórios."],
-        });
+        addFailure(
+          file.name,
+          assessment.errors.length ? assessment.errors : ["Não foi possível validar os campos obrigatórios."],
+          note
+        );
         refreshFailures();
         updateSummary();
         continue;
@@ -100,10 +112,7 @@ async function handleFiles(files) {
       refresh();
     } catch (error) {
       console.error("Falha na leitura de consumo:", file.name, error);
-      state.failedFiles.push({
-        fileName: file.name,
-        reasons: [error?.message || "Erro inesperado durante a leitura do PDF."],
-      });
+      addFailure(file.name, [error?.message || "Erro inesperado durante a leitura do PDF."]);
       refreshFailures();
       updateSummary();
     }
@@ -121,6 +130,7 @@ function assessConsumption(note) {
   if (!note || note.sistema?.status === "NAO_RECONHECIDO") addError("Layout não reconhecido.");
   if (!note?.paciente?.nome) addError("Paciente não identificado.");
   if (!note?.cirurgia?.data) addError("Data da cirurgia não identificada.");
+  else if (!isValidBrDate(note.cirurgia.data)) addError(`Data da cirurgia inválida: ${note.cirurgia.data}.`);
   if (!(note?.cirurgia?.tipoPadronizado || note?.cirurgia?.tipoOriginal)) addWarning("Tipo de cirurgia não informado no documento.");
   if (!note?.documento?.fornecedor) addError("Fornecedor não identificado.");
   if (!note?.documento?.numeroNF) addError("Número da NF não identificado.");
@@ -310,10 +320,11 @@ async function importConsumption() {
       }
 
       if (row.status === "ERROR") {
-        state.failedFiles.push({
-          fileName: entry.fileName,
-          reasons: [row.error || "Falha na validação durante a importação."],
-        });
+        addFailure(
+          entry.fileName,
+          [row.error || "Falha na validação durante a importação."],
+          entry.note
+        );
         state.entries.delete(row.clientId);
       }
     });
@@ -380,6 +391,7 @@ function buildConsumptionRecord(entry) {
 function resetBatchAfterImport() {
   state.entries.clear();
   state.sequence = 1;
+  state.failureSequence = 1;
   state.loteId = crypto.randomUUID();
   results.innerHTML = "";
   resultsSection.classList.add("hidden");
@@ -401,6 +413,7 @@ function clearBatch() {
   if (state.busy) return;
   state.entries.clear();
   state.sequence = 1;
+  state.failureSequence = 1;
   state.loteId = crypto.randomUUID();
   state.totalFiles = 0;
   state.failedFiles = [];
@@ -410,6 +423,81 @@ function clearBatch() {
   input.value = "";
   refreshFailures();
   updateSummary();
+}
+
+function addFailure(fileName, reasons, note = null) {
+  state.failedFiles.push({
+    id: `failure-${state.failureSequence++}`,
+    fileName,
+    reasons: [...new Set((reasons || []).filter(Boolean))],
+    note,
+  });
+}
+
+function onFailureAction(event) {
+  const button = event.target.closest("[data-failure-action]");
+  if (!button) return;
+
+  const failure = state.failedFiles.find(item => item.id === button.dataset.failureId);
+  if (!failure) return;
+
+  if (button.dataset.failureAction === "fix") openManualCorrection(failure);
+}
+
+function openManualCorrection(failure) {
+  if (!fixDialog || !fixForm || !failure.note) return;
+
+  fixForm.elements.failureId.value = failure.id;
+  fixForm.elements.patient.value = failure.note.paciente?.nome || "";
+  fixForm.elements.surgeryDate.value = failure.note.cirurgia?.data || "";
+  fixForm.elements.procedure.value = failure.note.cirurgia?.tipoPadronizado || failure.note.cirurgia?.tipoOriginal || "";
+  fixFile.textContent = `${failure.fileName}${failure.note.documento?.numeroNF ? ` • NF ${failure.note.documento.numeroNF}` : ""}`;
+  showFixMessage("", "");
+  fixDialog.showModal();
+}
+
+function saveManualCorrection(event) {
+  event.preventDefault();
+  const failureId = fixForm?.elements.failureId.value;
+  const failure = state.failedFiles.find(item => item.id === failureId);
+  if (!failure?.note) return;
+
+  failure.note.paciente.nome = String(fixForm.elements.patient.value || "").trim();
+  failure.note.cirurgia.data = normalizeManualDate(fixForm.elements.surgeryDate.value);
+  failure.note.cirurgia.competencia = competenceFromDate(failure.note.cirurgia.data);
+  failure.note.cirurgia.tipoOriginal = String(fixForm.elements.procedure.value || "").trim();
+  failure.note.cirurgia.tipoPadronizado = failure.note.cirurgia.tipoOriginal;
+  applyDepara(failure.note);
+
+  const assessment = assessConsumption(failure.note);
+  if (!assessment.ready) {
+    failure.reasons = assessment.errors;
+    refreshFailures();
+    showFixMessage(assessment.errors.join(" "), "error");
+    return;
+  }
+
+  const entryId = `consumo-${state.sequence++}`;
+  state.entries.set(entryId, {
+    id: entryId,
+    fileName: failure.fileName,
+    note: failure.note,
+    warnings: assessment.warnings,
+    imported: false,
+    duplicate: false,
+  });
+
+  state.failedFiles = state.failedFiles.filter(item => item.id !== failure.id);
+  fixDialog.close();
+  refreshFailures();
+  refresh();
+  showConsumptionToast("Nota corrigida e movida para a fila de importação.");
+}
+
+function showFixMessage(text, type) {
+  if (!fixMessage) return;
+  fixMessage.textContent = text;
+  fixMessage.className = text ? `login-message ${type || ""}` : "login-message hidden";
 }
 
 function refreshFailures() {
@@ -435,6 +523,20 @@ function refreshFailures() {
 
     article.appendChild(title);
     article.appendChild(reasons);
+
+    if (failure.note?.itens?.length) {
+      const actions = document.createElement("div");
+      actions.className = "consumption-failure-item-actions";
+      const fix = document.createElement("button");
+      fix.type = "button";
+      fix.className = "btn btn-secondary btn-compact";
+      fix.dataset.failureAction = "fix";
+      fix.dataset.failureId = failure.id;
+      fix.textContent = "Corrigir manualmente";
+      actions.appendChild(fix);
+      article.appendChild(actions);
+    }
+
     failuresList.appendChild(article);
   }
 
@@ -505,6 +607,28 @@ function digits(value) {
 
 function normalize(value) {
   return String(value || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/\s+/g, " ").trim().toUpperCase();
+}
+
+function isValidBrDate(value) {
+  const match = String(value || "").match(/^(\d{2})\/(\d{2})\/(\d{4})$/);
+  if (!match) return false;
+  const day = Number(match[1]);
+  const month = Number(match[2]);
+  const year = Number(match[3]);
+  const date = new Date(year, month - 1, day, 12, 0, 0);
+  return date.getFullYear() === year && date.getMonth() === month - 1 && date.getDate() === day;
+}
+
+function normalizeManualDate(value) {
+  const raw = String(value || "").trim().replace(/[.\-]/g, "/");
+  const match = raw.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
+  if (!match) return raw;
+  return `${match[1].padStart(2, "0")}/${match[2].padStart(2, "0")}/${match[3]}`;
+}
+
+function competenceFromDate(value) {
+  const match = String(value || "").match(/^\d{2}\/(\d{2})\/(\d{4})$/);
+  return match ? `${match[1]}/${match[2]}` : "";
 }
 
 function money(value) {
