@@ -1,4 +1,4 @@
-const AUDITOPME_BACKEND_VERSION = '0.5.3';
+const AUDITOPME_BACKEND_VERSION = '0.5.6';
 const AUDITOPME_SCHEMA_VERSION = '4';
 
 const JOB_PREFIX = 'AUDITOPME_JOB_';
@@ -343,8 +343,6 @@ function importConsumptionBatch_(payload, client, username) {
     note: sanitizeConsumptionNote_(entry.data || {}),
   }));
 
-  prepared.forEach(entry => validateConsumptionNote_(entry.note));
-
   const lock = LockService.getScriptLock();
   lock.waitLock(30000);
 
@@ -358,83 +356,94 @@ function importConsumptionBatch_(payload, client, username) {
 
     prepared.forEach(entry => {
       const note = entry.note;
-      const uniqueKey = buildUniqueKey_(note);
 
-      if (!uniqueKey) throw new Error('Não foi possível construir a chave da NF ' + note.numeroNF + '.');
+      try {
+        validateConsumptionNote_(note);
 
-      if (existingKeys.has(uniqueKey) || seen.has(uniqueKey)) {
+        const uniqueKey = buildUniqueKey_(note);
+        if (!uniqueKey) throw new Error('Não foi possível construir a chave da NF ' + (note.numeroNF || '(sem número)') + '.');
+
+        if (existingKeys.has(uniqueKey) || seen.has(uniqueKey)) {
+          results.push({
+            clientId: entry.clientId,
+            status: 'DUPLICATE',
+            numeroNF: note.numeroNF,
+            uniqueKey: uniqueKey,
+          });
+          return;
+        }
+
+        existingKeys.add(uniqueKey);
+        seen.add(uniqueKey);
+
+        const noteId = Utilities.getUuid();
+        const surgeryDate = parseBrDate_(note.dataCirurgia);
+        const issueDate = parseBrDate_(note.dataEmissao);
+        const competenceDate = firstDayOfMonth_(surgeryDate);
+        const units = note.itens.reduce((sum, item) => sum + number_(item.quantidade), 0);
+        const finalProcedure = note.tipoCirurgia || note.tipoCirurgiaOriginal || '';
+        const doctors = note.medicos.join(' / ');
+
+        note.itens.forEach(item => {
+          const finalDescription = item.descricaoPadronizada || item.descricaoOriginal || '';
+
+          rows.push([
+            noteId,
+            note.numeroNF,
+            note.paciente,
+            note.cpf,
+            doctors,
+            surgeryDate,
+            competenceDate,
+            note.tipoCirurgiaOriginal,
+            finalProcedure,
+            note.fornecedor,
+            note.cnpjFornecedor,
+            note.serieNF,
+            note.chaveAcesso,
+            note.pedido,
+            issueDate,
+            note.itens.length,
+            units,
+            item.codigo,
+            item.descricaoOriginal,
+            item.descricaoPadronizada,
+            finalDescription,
+            item.ncm,
+            item.cst,
+            item.cfop,
+            item.unidade,
+            number_(item.quantidade),
+            number_(item.valorUnitario),
+            number_(item.valorTotal),
+            note.arquivoNome,
+            note.layout,
+            note.parser,
+            now,
+            username,
+            'AuditOPME Web ' + AUDITOPME_BACKEND_VERSION,
+            uniqueKey,
+            loteId,
+          ]);
+        });
+
         results.push({
           clientId: entry.clientId,
-          status: 'DUPLICATE',
+          status: 'IMPORTED',
+          idNota: noteId,
           numeroNF: note.numeroNF,
           uniqueKey: uniqueKey,
+          itemCount: note.itens.length,
+          importedAt: now.toISOString(),
         });
-        return;
+      } catch (err) {
+        results.push({
+          clientId: entry.clientId,
+          status: 'ERROR',
+          numeroNF: note.numeroNF || '',
+          error: err && err.message ? err.message : String(err),
+        });
       }
-
-      existingKeys.add(uniqueKey);
-      seen.add(uniqueKey);
-
-      const noteId = Utilities.getUuid();
-      const surgeryDate = parseBrDate_(note.dataCirurgia);
-      const issueDate = parseBrDate_(note.dataEmissao);
-      const competenceDate = firstDayOfMonth_(surgeryDate);
-      const units = note.itens.reduce((sum, item) => sum + number_(item.quantidade), 0);
-      const finalProcedure = note.tipoCirurgia || note.tipoCirurgiaOriginal || '';
-      const doctors = note.medicos.join(' / ');
-
-      note.itens.forEach(item => {
-        const finalDescription = item.descricaoPadronizada || item.descricaoOriginal || '';
-
-        rows.push([
-          noteId,
-          note.numeroNF,
-          note.paciente,
-          note.cpf,
-          doctors,
-          surgeryDate,
-          competenceDate,
-          note.tipoCirurgiaOriginal,
-          finalProcedure,
-          note.fornecedor,
-          note.cnpjFornecedor,
-          note.serieNF,
-          note.chaveAcesso,
-          note.pedido,
-          issueDate,
-          note.itens.length,
-          units,
-          item.codigo,
-          item.descricaoOriginal,
-          item.descricaoPadronizada,
-          finalDescription,
-          item.ncm,
-          item.cst,
-          item.cfop,
-          item.unidade,
-          number_(item.quantidade),
-          number_(item.valorUnitario),
-          number_(item.valorTotal),
-          note.arquivoNome,
-          note.layout,
-          note.parser,
-          now,
-          username,
-          'AuditOPME Web ' + AUDITOPME_BACKEND_VERSION,
-          uniqueKey,
-          loteId,
-        ]);
-      });
-
-      results.push({
-        clientId: entry.clientId,
-        status: 'IMPORTED',
-        idNota: noteId,
-        numeroNF: note.numeroNF,
-        uniqueKey: uniqueKey,
-        itemCount: note.itens.length,
-        importedAt: now.toISOString(),
-      });
     });
 
     appendRows_(sheet, rows);
@@ -444,6 +453,7 @@ function importConsumptionBatch_(payload, client, username) {
       importedNotes: results.filter(r => r.status === 'IMPORTED').length,
       importedItems: rows.length,
       duplicates: results.filter(r => r.status === 'DUPLICATE').length,
+      failed: results.filter(r => r.status === 'ERROR').length,
       results: results,
       importedAt: now.toISOString(),
     };
