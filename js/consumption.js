@@ -106,13 +106,17 @@ function assessConsumption(note) {
   if (!note || note.sistema?.status === "NAO_RECONHECIDO") addError("Layout não reconhecido.");
   if (!note?.paciente?.nome) addError("Paciente não identificado.");
   if (!note?.cirurgia?.data) addError("Data da cirurgia não identificada.");
-  if (!(note?.cirurgia?.tipoPadronizado || note?.cirurgia?.tipoOriginal)) addError("Cirurgia não identificada.");
+  if (!(note?.cirurgia?.tipoPadronizado || note?.cirurgia?.tipoOriginal)) addWarning("Tipo de cirurgia não informado no documento.");
   if (!note?.documento?.fornecedor) addError("Fornecedor não identificado.");
   if (!note?.documento?.numeroNF) addError("Número da NF não identificado.");
   if (!note?.nota?.dataEmissao) addError("Data de emissão não identificada.");
   if (!Array.isArray(note?.itens) || !note.itens.length) addError("Nenhum item identificado.");
 
   (note?.sistema?.alertas || []).forEach(alert => {
+    if (alert.message === "Tipo de cirurgia não identificado.") {
+      addWarning("Tipo de cirurgia não informado no documento.");
+      return;
+    }
     if (alert.level === "error") addError(alert.message);
     else addWarning(alert.message);
   });
