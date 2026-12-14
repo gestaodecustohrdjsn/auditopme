@@ -22,9 +22,9 @@
       <button class="app-nav-button" type="button" data-view="dashboard">Dashboard</button>
     </nav>
     <div class="topbar-actions">
-      <span id="backend-status" class="backend-status offline">Base não conectada</span>
-      <button id="backend-configure" class="btn btn-secondary btn-compact" type="button">Configurar base</button>
-      <div class="version">v0.5.0</div>
+      <span id="auth-status" class="backend-status offline">Não autenticado</span>
+      <button id="logout-button" class="btn btn-secondary btn-compact hidden" type="button">Sair</button>
+      <div class="version">v0.5.1</div>
     </div>
   </header>
 
@@ -92,10 +92,9 @@
       </section>
 
       <section id="consumption-summary" class="consumption-summary hidden" aria-live="polite">
-        <div class="summary-card"><span>PDFs lidos</span><strong id="consumption-sum-files">0</strong></div>
-        <div class="summary-card"><span>Prontos</span><strong id="consumption-sum-ready">0</strong></div>
-        <div class="summary-card"><span>Com problema</span><strong id="consumption-sum-errors">0</strong></div>
-        <div class="summary-card"><span>Pendências separadas</span><strong id="consumption-sum-separated">0</strong></div>
+        <div class="summary-card"><span>PDFs selecionados</span><strong id="consumption-sum-files">0</strong></div>
+        <div class="summary-card"><span>Notas lidas</span><strong id="consumption-sum-ready">0</strong></div>
+        <div class="summary-card"><span>Não lidas</span><strong id="consumption-sum-errors">0</strong></div>
         <div class="summary-card"><span>Itens prontos</span><strong id="consumption-sum-items">0</strong></div>
       </section>
 
@@ -104,7 +103,7 @@
           <div>
             <span class="eyebrow">Lote de consumo</span>
             <h2>Cirurgias identificadas</h2>
-            <p id="consumption-batch-message" class="rules-info">Somente os registros marcados como prontos serão importados.</p>
+            <p id="consumption-batch-message" class="rules-info">Somente notas lidas corretamente aparecem na lista abaixo.</p>
           </div>
           <div class="section-actions">
             <button id="consumption-import" class="btn btn-primary" type="button" disabled>Importar consumo</button>
@@ -362,33 +361,31 @@
   </dialog>
 
 
-  <dialog id="backend-dialog" class="modal">
-    <form id="backend-form" method="dialog" novalidate>
+  <dialog id="login-dialog" class="modal login-modal">
+    <form id="login-form" method="dialog" novalidate>
       <div class="modal-head">
         <div>
-          <span class="eyebrow">Base de dados</span>
-          <h3>Conectar Google Sheets</h3>
+          <span class="eyebrow">Acesso</span>
+          <h3>Entrar no AuditOPME</h3>
         </div>
-        <button class="icon-button" type="button" data-close-dialog="backend-dialog" aria-label="Fechar">×</button>
       </div>
-      <p class="backend-help">Informe a URL <strong>/exec</strong> do Aplicativo da Web do Apps Script e o token criado por <code>setupAuditOPME()</code>. A URL fica salva neste navegador; o token fica apenas na sessão atual.</p>
-      <label class="field-block">URL do Apps Script
-        <input name="url" type="url" placeholder="https://script.google.com/macros/s/.../exec" autocomplete="off" required />
+      <p class="backend-help">Use o usuário e a senha configurados no Apps Script.</p>
+      <label class="field-block">Usuário
+        <input name="username" autocomplete="username" required />
       </label>
-      <label class="field-block">Token de acesso
-        <input name="token" type="password" placeholder="Token gerado no Apps Script" autocomplete="off" required />
+      <label class="field-block">Senha
+        <input name="password" type="password" autocomplete="current-password" required />
       </label>
-      <div id="backend-test-result" class="backend-test-result hidden"></div>
+      <div id="login-message" class="login-message hidden"></div>
       <div class="modal-actions">
-        <button id="backend-disconnect" class="btn btn-secondary" type="button">Desconectar</button>
-        <button class="btn btn-secondary" type="button" data-close-dialog="backend-dialog">Cancelar</button>
-        <button class="btn btn-primary" type="submit">Salvar e testar</button>
+        <button class="btn btn-primary" type="submit">Entrar</button>
       </div>
     </form>
   </dialog>
 
-  <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
+<div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
 
+  <script type="module" src="./js/auth.js"></script>
   <script type="module" src="./js/app.js"></script>
   <script type="module" src="./js/consumption.js"></script>
 </body>
