@@ -382,3 +382,19 @@ tr:last-child td { border-bottom: 0; }
 @media (max-width: 520px) {
   .consumption-summary, .consumption-meta-grid { grid-template-columns: 1fr; }
 }
+
+
+/* v0.5.1 — acesso simples e consumo enxuto */
+.consumption-summary { grid-template-columns: repeat(4, minmax(0,1fr)); }
+.login-modal { width: min(430px, calc(100vw - 28px)); }
+.login-modal .modal-actions { justify-content: stretch; }
+.login-modal .modal-actions .btn { width: 100%; }
+.login-message { margin-top: 14px; padding: 10px 12px; border-radius: 10px; font-size: 12px; font-weight: 700; }
+.login-message.error { background: #fceeee; color: var(--danger); }
+.login-message.loading { background: #eef4f4; color: var(--primary); }
+@media (max-width: 760px) {
+  .consumption-summary { grid-template-columns: repeat(2,minmax(0,1fr)); }
+}
+@media (max-width: 520px) {
+  .consumption-summary { grid-template-columns: 1fr; }
+}
