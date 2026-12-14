@@ -22,7 +22,7 @@
     <div class="topbar-actions">
       <span id="auth-status" class="backend-status offline">Não autenticado</span>
       <button id="logout-button" class="btn btn-secondary btn-compact hidden" type="button">Sair</button>
-      <div class="version">v0.5.7</div>
+      <div class="version">v0.5.8</div>
     </div>
   </header>
 
@@ -373,6 +373,34 @@
     </form>
   </dialog>
 
+
+  <dialog id="consumption-fix-dialog" class="modal">
+    <form id="consumption-fix-form" method="dialog" novalidate>
+      <div class="modal-head">
+        <div>
+          <span class="eyebrow">Correção manual</span>
+          <h3>Completar nota não lida</h3>
+        </div>
+        <button id="consumption-fix-close" class="icon-button" type="button" aria-label="Fechar">×</button>
+      </div>
+      <input type="hidden" name="failureId" />
+      <p id="consumption-fix-file" class="backend-help"></p>
+      <label class="field-block">Paciente
+        <input name="patient" autocomplete="off" />
+      </label>
+      <label class="field-block">Data da cirurgia
+        <input name="surgeryDate" placeholder="dd/mm/aaaa" inputmode="numeric" />
+      </label>
+      <label class="field-block">Cirurgia
+        <input name="procedure" autocomplete="off" />
+      </label>
+      <div id="consumption-fix-message" class="login-message hidden"></div>
+      <div class="modal-actions">
+        <button id="consumption-fix-cancel" class="btn btn-secondary" type="button">Cancelar</button>
+        <button class="btn btn-primary" type="submit">Usar correção</button>
+      </div>
+    </form>
+  </dialog>
 
   <dialog id="login-dialog" class="modal login-modal">
     <form id="login-form" method="dialog" novalidate>
