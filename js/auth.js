@@ -10,7 +10,11 @@ function renderAuthState() {
   const logged = isLoggedIn();
   const user = getLoggedUser();
 
-  if (authStatus) authStatus.textContent = logged ? `Usuário: ${user}` : "Não autenticado";
+  if (authStatus) {
+    authStatus.textContent = logged ? `Usuário: ${user}` : "Não autenticado";
+    authStatus.classList.toggle("online", logged);
+    authStatus.classList.toggle("offline", !logged);
+  }
   if (logoutButton) logoutButton.classList.toggle("hidden", !logged);
 
   if (!logged && dialog && !dialog.open) dialog.showModal();
