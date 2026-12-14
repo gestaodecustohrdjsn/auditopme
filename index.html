@@ -17,19 +17,17 @@
       </div>
     </div>
     <nav class="app-nav" aria-label="Navegação principal">
-      <button class="app-nav-button active" type="button" data-view="audit">Auditoria</button>
-      <button class="app-nav-button" type="button" data-view="consumption">Consumo</button>
-      <button class="app-nav-button" type="button" data-view="dashboard">Dashboard</button>
+      <button class="app-nav-button active" type="button" data-view="consumption">Consumo</button>
     </nav>
     <div class="topbar-actions">
       <span id="auth-status" class="backend-status offline">Não autenticado</span>
       <button id="logout-button" class="btn btn-secondary btn-compact hidden" type="button">Sair</button>
-      <div class="version">v0.5.6</div>
+      <div class="version">v0.5.7</div>
     </div>
   </header>
 
   <main class="container">
-    <div id="audit-view">
+    <div id="audit-view" class="hidden">
     <section class="hero">
       <div>
         <span class="eyebrow">Auditoria local</span>
@@ -72,7 +70,7 @@
     </section>
     </div>
 
-    <section id="consumption-view" class="consumption-view hidden" aria-labelledby="consumption-title">
+    <section id="consumption-view" class="consumption-view" aria-labelledby="consumption-title">
       <div class="consumption-heading">
         <div>
           <span class="eyebrow">Importação operacional</span>
@@ -105,7 +103,10 @@
             <h3>Arquivos não lidos <span id="consumption-failures-count">0</span></h3>
             <p>Estes PDFs não entraram na fila de importação. O motivo abaixo ajuda a identificar o que precisa ser ajustado no leitor.</p>
           </div>
-          <button id="consumption-copy-failures" class="btn btn-secondary btn-compact" type="button">Copiar nomes</button>
+          <div class="consumption-failure-actions">
+            <button id="consumption-copy-failures" class="btn btn-secondary btn-compact" type="button">Copiar nomes</button>
+            <button id="consumption-clear-failures" class="btn btn-secondary btn-compact" type="button">Limpar não lidos</button>
+          </div>
         </div>
         <div id="consumption-failures-list" class="consumption-failures-list"></div>
       </section>
