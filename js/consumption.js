@@ -18,6 +18,8 @@ const state = {
   loteId: crypto.randomUUID(),
   deparas: [],
   busy: false,
+  totalFiles: 0,
+  failedFiles: 0,
 };
 
 if (input && selectButton && dropZone) {
@@ -48,7 +50,7 @@ if (input && selectButton && dropZone) {
   });
   window.addEventListener("auditopme:backend-disconnected", updateSummary);
 
-  if (getBackendConfig().url && getBackendConfig().token) loadDeparas();
+  if (getBackendConfig().token) loadDeparas();
 }
 
 async function handleFiles(files) {
@@ -59,20 +61,8 @@ async function handleFiles(files) {
   resultsSection.classList.remove("hidden");
 
   for (const file of pdfs) {
-    const id = `consumo-${state.sequence++}`;
-    state.entries.set(id, {
-      id,
-      fileName: file.name,
-      note: null,
-      status: "PROCESSANDO",
-      errors: [],
-      warnings: [],
-      separated: false,
-      imported: false,
-      duplicate: false,
-      idCirurgia: "",
-    });
-    refresh();
+    state.totalFiles += 1;
+    updateSummary();
 
     try {
       const extracted = await extractPdfText(file);
@@ -80,21 +70,28 @@ async function handleFiles(files) {
       const note = processed.note;
       applyDepara(note);
       const assessment = assessConsumption(note);
+
+      if (!assessment.ready) {
+        state.failedFiles += 1;
+        updateSummary();
+        continue;
+      }
+
+      const id = `consumo-${state.sequence++}`;
       state.entries.set(id, {
-        ...state.entries.get(id),
+        id,
+        fileName: file.name,
         note,
-        status: assessment.ready ? "PRONTO" : "ERRO",
-        errors: assessment.errors,
         warnings: assessment.warnings,
+        imported: false,
+        duplicate: false,
       });
+      refresh();
     } catch (error) {
-      state.entries.set(id, {
-        ...state.entries.get(id),
-        status: "ERRO",
-        errors: [error?.message || "Não foi possível processar o PDF."],
-      });
+      console.error("Falha na leitura de consumo:", file.name, error);
+      state.failedFiles += 1;
+      updateSummary();
     }
-    refresh();
   }
 
   input.value = "";
@@ -106,21 +103,21 @@ function assessConsumption(note) {
   const addError = message => { if (message && !errors.includes(message)) errors.push(message); };
   const addWarning = message => { if (message && !warnings.includes(message)) warnings.push(message); };
 
-  if (!note || note.sistema?.status === "NAO_RECONHECIDO") addError("Layout/fornecedor não reconhecido.");
+  if (!note || note.sistema?.status === "NAO_RECONHECIDO") addError("Layout não reconhecido.");
   if (!note?.paciente?.nome) addError("Paciente não identificado.");
   if (!note?.cirurgia?.data) addError("Data da cirurgia não identificada.");
-  if (!(note?.cirurgia?.tipoPadronizado || note?.cirurgia?.tipoOriginal)) addError("Cirurgia/procedimento não identificado.");
+  if (!(note?.cirurgia?.tipoPadronizado || note?.cirurgia?.tipoOriginal)) addError("Cirurgia não identificada.");
   if (!note?.documento?.fornecedor) addError("Fornecedor não identificado.");
   if (!note?.documento?.numeroNF) addError("Número da NF não identificado.");
   if (!note?.nota?.dataEmissao) addError("Data de emissão não identificada.");
-  if (!Array.isArray(note?.itens) || !note.itens.length) addError("Nenhum item foi identificado.");
+  if (!Array.isArray(note?.itens) || !note.itens.length) addError("Nenhum item identificado.");
 
   (note?.sistema?.alertas || []).forEach(alert => {
     if (alert.level === "error") addError(alert.message);
     else addWarning(alert.message);
   });
 
-  if (!note?.paciente?.cpf) addWarning("CPF do paciente não localizado no PDF.");
+  if (!note?.paciente?.cpf) addWarning("CPF não localizado.");
   if (!note?.profissionais?.medicos?.length) addWarning("Médico(s) não localizado(s).");
 
   return { ready: errors.length === 0, errors, warnings };
@@ -141,20 +138,11 @@ function applyDepara(note) {
 }
 
 async function loadDeparas() {
-  const config = getBackendConfig();
-  if (!config.url || !config.token) return;
+  if (!getBackendConfig().token) return;
   try {
     const result = await backendRequest("listDeparas", {}, { timeout: 20000 });
     state.deparas = Array.isArray(result?.rules) ? result.rules : [];
-    for (const entry of state.entries.values()) {
-      if (entry.note && !entry.imported) {
-        applyDepara(entry.note);
-        const assessment = assessConsumption(entry.note);
-        entry.status = assessment.ready ? "PRONTO" : "ERRO";
-        entry.errors = assessment.errors;
-        entry.warnings = assessment.warnings;
-      }
-    }
+    for (const entry of state.entries.values()) applyDepara(entry.note);
     refresh();
   } catch (error) {
     console.warn("Não foi possível carregar De-Para para consumo:", error);
@@ -164,21 +152,12 @@ async function loadDeparas() {
 function onResultsClick(event) {
   const button = event.target.closest("[data-consumption-action]");
   if (!button) return;
-  const row = button.closest(".consumption-card");
-  const entry = state.entries.get(row?.dataset.entryId);
-  if (!entry) return;
+  const card = button.closest(".consumption-card");
+  const id = card?.dataset.entryId;
+  if (!id) return;
 
-  const action = button.dataset.consumptionAction;
-  if (action === "separate") {
-    entry.separated = true;
-    refresh();
-  }
-  if (action === "restore") {
-    entry.separated = false;
-    refresh();
-  }
-  if (action === "remove") {
-    state.entries.delete(entry.id);
+  if (button.dataset.consumptionAction === "remove") {
+    state.entries.delete(id);
     refresh();
   }
 }
@@ -190,65 +169,55 @@ function refresh() {
 }
 
 function renderEntry(entry) {
+  const note = entry.note;
   const details = document.createElement("details");
-  details.className = `consumption-card ${entry.status.toLowerCase()}${entry.separated ? " separated" : ""}`;
+  details.className = `consumption-card${entry.imported ? " importado" : ""}`;
   details.dataset.entryId = entry.id;
 
-  const note = entry.note;
-  const patient = note?.paciente?.nome || entry.fileName;
-  const surgeryDate = note?.cirurgia?.data || "—";
-  const procedure = note ? (note.cirurgia.tipoPadronizado || note.cirurgia.tipoOriginal || "—") : "Leitura incompleta";
-  const itemCount = note?.itens?.length || 0;
-  const status = entry.imported ? "Importado" : entry.duplicate ? "Já importado" : entry.separated ? "Pendência" : entry.status === "PRONTO" ? "Pronto" : entry.status === "PROCESSANDO" ? "Lendo…" : "Revisar";
-  const statusClass = entry.imported ? "imported" : entry.duplicate ? "warning" : entry.separated ? "muted" : entry.status === "PRONTO" ? "success" : entry.status === "PROCESSANDO" ? "muted" : "error";
+  const status = entry.imported ? "Importada" : entry.duplicate ? "Já importada" : "Pronta";
+  const statusClass = entry.imported ? "imported" : entry.duplicate ? "warning" : "success";
+  const procedure = note.cirurgia.tipoPadronizado || note.cirurgia.tipoOriginal || "—";
 
   details.innerHTML = `
     <summary class="consumption-row">
-      <span class="consumption-patient">${escapeHtml(patient)}</span>
-      <span>${escapeHtml(surgeryDate)}</span>
+      <span class="consumption-patient">NF ${escapeHtml(note.documento.numeroNF)} • ${escapeHtml(note.paciente.nome)}</span>
+      <span>${escapeHtml(note.cirurgia.data)}</span>
       <span class="consumption-procedure">${escapeHtml(procedure)}</span>
-      <span>${itemCount} ${itemCount === 1 ? "item" : "itens"}</span>
+      <span>${note.itens.length} ${note.itens.length === 1 ? "item" : "itens"}</span>
       <span class="status-badge ${statusClass}">${status}</span>
     </summary>
     <div class="consumption-details">
       ${renderMeta(entry)}
-      ${renderMessages(entry)}
+      ${renderWarnings(entry)}
       ${renderItems(entry)}
-      ${renderActions(entry)}
+      ${entry.imported || entry.duplicate || state.busy ? "" : '<div class="consumption-actions"><button type="button" class="btn btn-secondary btn-compact" data-consumption-action="remove">Retirar do lote</button></div>'}
     </div>
   `;
+
   return details;
 }
 
 function renderMeta(entry) {
   const note = entry.note;
-  if (!note) return `<div class="consumption-file-name">Arquivo: <strong>${escapeHtml(entry.fileName)}</strong></div>`;
   return `
     <div class="consumption-meta-grid">
-      <div><span>Arquivo</span><strong>${escapeHtml(entry.fileName)}</strong></div>
-      <div><span>NF</span><strong>${escapeHtml(note.documento.numeroNF || "—")}</strong></div>
+      <div><span>Número da nota</span><strong>${escapeHtml(note.documento.numeroNF)}</strong></div>
       <div><span>Fornecedor</span><strong>${escapeHtml(note.documento.fornecedor || "—")}</strong></div>
       <div><span>CPF</span><strong>${escapeHtml(note.paciente.cpf || "Não localizado")}</strong></div>
       <div><span>Médico(s)</span><strong>${escapeHtml((note.profissionais.medicos || []).join(" / ") || "Não localizado")}</strong></div>
+      <div><span>Arquivo</span><strong>${escapeHtml(entry.fileName)}</strong></div>
       <div><span>Valor da NF</span><strong>${money(note.nota.valorTotal)}</strong></div>
-      ${entry.idCirurgia ? `<div><span>ID cirurgia</span><strong class="mono-small">${escapeHtml(entry.idCirurgia)}</strong></div>` : ""}
     </div>
   `;
 }
 
-function renderMessages(entry) {
-  const messages = [];
-  entry.errors.forEach(message => messages.push(`<div class="alert error">${escapeHtml(message)}</div>`));
-  entry.warnings.forEach(message => messages.push(`<div class="alert warning">${escapeHtml(message)}</div>`));
-  if (entry.separated) messages.push('<div class="alert info">Esta nota será registrada em PENDENCIAS_CONSUMO e não entrará na tabela de consumo.</div>');
-  if (entry.duplicate) messages.push('<div class="alert warning">Esta NF já possui consumo importado e não foi duplicada.</div>');
-  return messages.length ? `<div class="consumption-messages">${messages.join("")}</div>` : "";
+function renderWarnings(entry) {
+  if (!entry.warnings.length) return "";
+  return `<div class="consumption-messages">${entry.warnings.map(message => `<div class="alert warning">${escapeHtml(message)}</div>`).join("")}</div>`;
 }
 
 function renderItems(entry) {
-  const items = entry.note?.itens || [];
-  if (!items.length) return "";
-  const rows = items.map(item => `
+  const rows = entry.note.itens.map(item => `
     <tr>
       <td>${escapeHtml(item.codigo || "")}</td>
       <td>${escapeHtml(item.descricaoPadronizada || item.descricaoOriginal || "")}</td>
@@ -258,9 +227,10 @@ function renderItems(entry) {
       <td>${money(item.valorTotal)}</td>
     </tr>
   `).join("");
+
   return `
     <div class="consumption-items-wrap">
-      <h4>Itens que serão importados</h4>
+      <h4>Itens da nota</h4>
       <div class="table-scroll">
         <table class="consumption-items-table">
           <thead><tr><th>Código</th><th>Descrição</th><th>NCM</th><th>Qtd.</th><th>V. unit.</th><th>V. total</th></tr></thead>
@@ -271,96 +241,54 @@ function renderItems(entry) {
   `;
 }
 
-function renderActions(entry) {
-  if (entry.imported || entry.duplicate || state.busy) return "";
-  if (entry.status === "ERRO") {
-    if (entry.separated) {
-      return '<div class="consumption-actions"><button type="button" class="btn btn-secondary btn-compact" data-consumption-action="restore">Voltar para revisão</button></div>';
-    }
-    return '<div class="consumption-actions"><button type="button" class="btn btn-danger-soft btn-compact" data-consumption-action="separate">Separar pendência</button><button type="button" class="btn btn-secondary btn-compact" data-consumption-action="remove">Retirar sem registrar</button></div>';
-  }
-  return '<div class="consumption-actions"><button type="button" class="btn btn-secondary btn-compact" data-consumption-action="remove">Retirar do lote</button></div>';
-}
-
 function updateSummary() {
   const entries = [...state.entries.values()];
-  const ready = entries.filter(entry => entry.status === "PRONTO" && !entry.imported && !entry.duplicate && !entry.separated);
-  const unresolved = entries.filter(entry => entry.status === "ERRO" && !entry.separated);
-  const separated = entries.filter(entry => entry.separated);
-  const items = ready.reduce((sum, entry) => sum + (entry.note?.itens?.length || 0), 0);
+  const ready = entries.filter(entry => !entry.imported && !entry.duplicate);
+  const items = ready.reduce((sum, entry) => sum + entry.note.itens.length, 0);
+  const logged = Boolean(getBackendConfig().token);
 
-  setText("consumption-sum-files", entries.length);
-  setText("consumption-sum-ready", ready.length);
-  setText("consumption-sum-errors", unresolved.length);
-  setText("consumption-sum-separated", separated.length);
+  setText("consumption-sum-files", state.totalFiles);
+  setText("consumption-sum-ready", entries.length);
+  setText("consumption-sum-errors", state.failedFiles);
   setText("consumption-sum-items", items);
 
-  const config = getBackendConfig();
-  const canSubmit = !state.busy && !unresolved.length && (ready.length || separated.length) && config.url && config.token;
-  importButton.disabled = !canSubmit;
+  importButton.disabled = state.busy || !ready.length || !logged;
+  importButton.textContent = ready.length ? `Importar ${ready.length} ${ready.length === 1 ? "nota" : "notas"}` : "Importar consumo";
 
-  if (!config.url || !config.token) {
-    batchMessage.textContent = "Conecte a base antes de importar o consumo.";
-  } else if (unresolved.length) {
-    batchMessage.textContent = `${unresolved.length} ${unresolved.length === 1 ? "nota precisa" : "notas precisam"} ser separada(s) como pendência ou retirada(s) antes da importação.`;
-  } else if (ready.length || separated.length) {
-    const parts = [];
-    if (ready.length) parts.push(`${ready.length} cirurgia(s) pronta(s) / ${items} item(ns)`);
-    if (separated.length) parts.push(`${separated.length} pendência(s) para registrar`);
-    batchMessage.textContent = parts.join(" • ");
-  } else {
-    batchMessage.textContent = "Somente os registros marcados como prontos serão importados.";
-  }
-
-  if (ready.length && separated.length) importButton.textContent = "Importar prontas e registrar pendências";
-  else if (ready.length) importButton.textContent = `Importar consumo (${ready.length})`;
-  else if (separated.length) importButton.textContent = "Registrar pendências";
-  else importButton.textContent = "Importar consumo";
+  const parts = [];
+  if (entries.length) parts.push(`${entries.length} nota(s) lida(s) corretamente`);
+  if (state.failedFiles) parts.push(`${state.failedFiles} PDF(s) não entrou(aram) na lista`);
+  if (!logged) parts.push("faça login para importar");
+  batchMessage.textContent = parts.length ? parts.join(" • ") : "Somente notas lidas corretamente aparecem na lista abaixo.";
 }
 
 async function importConsumption() {
   if (state.busy) return;
-  const readyEntries = [...state.entries.values()].filter(entry => entry.status === "PRONTO" && !entry.imported && !entry.duplicate && !entry.separated);
-  const separatedEntries = [...state.entries.values()].filter(entry => entry.separated && !entry.imported);
-  const unresolved = [...state.entries.values()].filter(entry => entry.status === "ERRO" && !entry.separated);
-  if (unresolved.length) return;
-  if (!readyEntries.length && !separatedEntries.length) return;
+  const entries = [...state.entries.values()].filter(entry => !entry.imported && !entry.duplicate);
+  if (!entries.length) return;
+  if (!getBackendConfig().token) return;
 
   state.busy = true;
   updateSummary();
-  importButton.textContent = "Importando…";
 
   try {
     const result = await backendRequest("importConsumptionBatch", {
       loteId: state.loteId,
-      entries: readyEntries.map(entry => ({ clientId: entry.id, data: buildConsumptionRecord(entry) })),
-      issues: separatedEntries.map(entry => buildIssueRecord(entry)),
+      entries: entries.map(entry => ({ clientId: entry.id, data: buildConsumptionRecord(entry) })),
     }, { timeout: 60000 });
 
     (result.results || []).forEach(row => {
       const entry = state.entries.get(row.clientId);
       if (!entry) return;
-      if (row.status === "IMPORTED") {
-        entry.imported = true;
-        entry.status = "IMPORTADO";
-        entry.idCirurgia = row.idCirurgia || "";
-      } else if (row.status === "DUPLICATE") {
-        entry.duplicate = true;
-        entry.status = "DUPLICADO";
-        entry.idCirurgia = row.idCirurgia || "";
-      }
-    });
-
-    separatedEntries.forEach(entry => {
-      entry.imported = true;
-      entry.status = "PENDENCIA_REGISTRADA";
+      if (row.status === "IMPORTED") entry.imported = true;
+      if (row.status === "DUPLICATE") entry.duplicate = true;
     });
 
     refresh();
-    batchMessage.textContent = `${result.importedSurgeries || 0} cirurgia(s) e ${result.importedItems || 0} item(ns) importados. ${result.pendingSaved || 0} pendência(s) registrada(s).`;
+    batchMessage.textContent = `${result.importedNotes || 0} nota(s) importada(s) • ${result.importedItems || 0} linha(s) de item gravada(s) • ${result.duplicates || 0} duplicada(s) ignorada(s).`;
   } catch (error) {
     console.error(error);
-    batchMessage.textContent = error?.message || "Falha ao importar o lote de consumo.";
+    batchMessage.textContent = error?.message || "Falha ao importar o consumo.";
   } finally {
     state.busy = false;
     refresh();
@@ -403,28 +331,13 @@ function buildConsumptionRecord(entry) {
   };
 }
 
-function buildIssueRecord(entry) {
-  const note = entry.note;
-  return {
-    clientId: entry.id,
-    arquivoNome: entry.fileName,
-    fornecedor: note?.documento?.fornecedor || "",
-    cnpjFornecedor: note?.documento?.cnpjFornecedor || "",
-    numeroNF: note?.documento?.numeroNF || "",
-    paciente: note?.paciente?.nome || "",
-    dataCirurgia: note?.cirurgia?.data || "",
-    tipoCirurgia: note ? (note.cirurgia.tipoPadronizado || note.cirurgia.tipoOriginal || "") : "",
-    layout: note?.sistema?.layout || "",
-    parser: note?.sistema?.parser || "",
-    motivos: [...entry.errors, ...entry.warnings],
-  };
-}
-
 function clearBatch() {
   if (state.busy) return;
   state.entries.clear();
   state.sequence = 1;
   state.loteId = crypto.randomUUID();
+  state.totalFiles = 0;
+  state.failedFiles = 0;
   results.innerHTML = "";
   summary.classList.add("hidden");
   resultsSection.classList.add("hidden");
