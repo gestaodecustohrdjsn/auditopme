@@ -61,6 +61,22 @@ function extractNfAndSerie(normalized, fileName = "", accessKey = "") {
   };
 }
 
+function normalizeClinicalDate(value) {
+  const raw = cleanSpaces(value).replace(/\./g, "/").replace(/-/g, "/");
+  const match = raw.match(/^(\d{1,3})\/(\d{1,2})\/(\d{3,4})$/);
+  if (!match) return raw;
+
+  const day = Number(match[1]);
+  const month = Number(match[2]);
+  const year = Number(match[3]);
+
+  if (match[1].length > 2 || match[3].length !== 4) return raw;
+  const date = new Date(year, month - 1, day, 12, 0, 0);
+  if (date.getFullYear() !== year || date.getMonth() !== month - 1 || date.getDate() !== day) return raw;
+
+  return `${String(day).padStart(2, "0")}/${String(month).padStart(2, "0")}/${String(year).padStart(4, "0")}`;
+}
+
 function cleanDescription(value) {
   return cleanSpaces(value)
     .replace(/\(\s*\*\s*\*\s*\)/g, " ")
@@ -234,10 +250,56 @@ function extractItemsFromText(normalized) {
   return items;
 }
 
+function extractItemsFromLegacyText(normalized) {
+  const compact = compactText(normalized)
+    .replace(/\(\s*\*\s*\*\s*\)/g, "(**)");
+
+  const start = compact.search(/DADOS\s+DOS\s+PRODUTOS\s*\/\s*SERVIÇOS/i);
+  if (start < 0) return [];
+
+  const afterStart = compact.slice(start);
+  const endMatch = afterStart.search(/\bDADOS\s+ADICIONAIS\b/i);
+  const block = endMatch > 0 ? afterStart.slice(0, endMatch) : afterStart;
+
+  const itemPattern = /(?:^|\s)(\d{3,6})\s+(.+?)\s+\(\*\*\)\s+(\d{8})\s+(\d\s*\/\s*\d{2}|\d{3})\s+(\d{4})\s+([A-Z]{1,5}\.?)\s+([\d.,]+)\s+([\d.,]+)\s+([\d.,]+)/gi;
+  const items = [];
+  let match;
+
+  while ((match = itemPattern.exec(block)) !== null) {
+    const [_, codigo, descricaoRaw, ncm, cstRaw, cfop, unidadeRaw, quantidadeRaw, valorUnitRaw, valorTotalRaw] = match;
+    const descricao = cleanDescription(descricaoRaw);
+    const quantidade = parseBrazilianNumber(quantidadeRaw);
+    const valorUnitario = parseBrazilianNumber(valorUnitRaw);
+    const valorTotal = parseBrazilianNumber(valorTotalRaw);
+
+    if (!codigo || !descricao || !Number.isFinite(quantidade) || !Number.isFinite(valorTotal)) continue;
+
+    items.push({
+      codigo,
+      descricaoExtraida: descricao,
+      descricaoOriginal: descricao,
+      descricaoPadronizada: "",
+      ncm,
+      cst: cstRaw.replace(/\D/g, "").padStart(3, "0"),
+      cfop,
+      unidade: unidadeRaw.replace(/\.$/, ""),
+      quantidade,
+      valorUnitario,
+      valorTotal,
+    });
+  }
+
+  return items;
+}
+
 function extractItems(normalized, meta) {
   const positional = extractItemsFromPositions(meta);
   if (positional.length) return positional;
-  return extractItemsFromText(normalized);
+
+  const standardText = extractItemsFromText(normalized);
+  if (standardText.length) return standardText;
+
+  return extractItemsFromLegacyText(normalized);
 }
 
 export function parseMedpro(text, file, meta = {}) {
@@ -264,16 +326,23 @@ export function parseMedpro(text, file, meta = {}) {
     || firstMatch(compact, /EMISSÃO:\s*(\d{2}\/\d{2}\/\d{4})/i);
 
   const totalRaw = firstMatch(compact, /VALOR TOTAL\s+NOTA\s+([\d.]+,\d{2})/i)
+    || firstMatch(compact, /V\.?\s*TOTAL\s+DA\s+NOTA\s+([\d.]+,\d{2})/i)
+    || firstMatch(compact, /VALOR\s+TOTAL\s+DA\s+NOTA\s+([\d.]+,\d{2})/i)
     || firstMatch(compact, /EMISSÃO:\s*\d{2}\/\d{2}\/\d{4}\s+VALOR TOTAL:\s*([\d.]+,\d{2})/i);
   note.nota.valorTotal = parseBrazilianNumber(totalRaw);
 
-  // O bloco complementar da MEDPRO muda bastante de pontuação entre emissões:
-  // "NOME DO PACIENTE: ... NOME DO MEDICO: ... / DATA DA CIRURGIA: ..."
-  // "NOME DO PACIENTE: ... - NOME DO MEDICO ... - DATA DA CIRURGIA ..."
-  // Por isso, os rótulos são tratados como âncoras e ":" / "-" / "|" são opcionais.
+  // O bloco complementar da MEDPRO muda bastante entre emissões:
+  // NOME DO PACIENTE / NOMEDO PACIENTE / até OME DO PACIENTE,
+  // NOME DO MEDICO / NOME MEDICO / MEDICO,
+  // DATA DA CIRURGIA / DATA DACIRURGIA / DATA CIRURGIA.
+  // Por isso, usamos os rótulos como âncoras e toleramos espaços e pontuação.
+  const patientLabel = "(?:N?OME\\s*DO\\s*PACIENTE|NOME\\s+PACIENTE)";
+  const doctorLabel = "(?:NOME\\s*DO\\s*M[ÉE]DICO|NOME\\s*M[ÉE]DICO|M[ÉE]DICO)";
+  const surgeryDateLabel = "DATA\\s*(?:DA\\s*)?CIRURGIA";
+
   note.paciente.nome = cleanSpaces(firstMatch(
     complementary,
-    /NOME\s+DO\s+PACIENTE\s*:?\s*(.*?)\s*[-/;]?\s*NOME\s+DO\s+M[ÉE]DICO\b/i
+    new RegExp(patientLabel + "\\s*:?\\s*(.*?)\\s*[-/;]?\\s*" + doctorLabel + "\\b", "i")
   )).replace(/[\s/|;-]+$/, "");
 
   note.paciente.cpf = firstMatch(
@@ -283,30 +352,35 @@ export function parseMedpro(text, file, meta = {}) {
 
   const doctorsRaw = cleanSpaces(firstMatch(
     complementary,
-    /NOME\s+DO\s+M[ÉE]DICO\s*:?\s*(.*?)\s*[-/;]?\s*DATA\s+DA\s+CIRURGIA\b/i
+    new RegExp(doctorLabel + "\\s*:?\\s*(.*?)\\s*[-/;]?\\s*" + surgeryDateLabel + "\\b", "i")
   )).replace(/[\s/|;-]+$/, "");
 
   note.profissionais.medicos = doctorsRaw
     ? doctorsRaw.split(/\s*\/\s*/).map(cleanSpaces).filter(Boolean)
     : [];
 
-  note.cirurgia.data = firstMatch(
+  const surgeryDateRaw = firstMatch(
     complementary,
-    /DATA\s+DA\s+CIRURGIA\s*:?\s*(\d{2}\/\d{2}\/\d{4})/i
-  );
+    new RegExp(surgeryDateLabel + "\\s*:?\\s*(\\d{1,3}[\\/. -]\\d{1,2}[\\/. -]\\d{3,4})", "i")
+  ).replace(/\s+/g, "");
+
+  note.cirurgia.data = normalizeClinicalDate(surgeryDateRaw);
   note.cirurgia.competencia = formatCompetence(note.cirurgia.data);
 
-  // Quando há procedimento, ele normalmente vem depois da própria data:
-  // DATA DA CIRURGIA ... - CIRURGIA ... - PRESTACAO DE SERVICOS
-  // Ancorar na data evita confundir "DA CIRURGIA" com o rótulo do procedimento.
+  // Procedimento após o rótulo CIRURGIA, com "-" ou "/" antes de PRESTACAO.
   note.cirurgia.tipoOriginal = cleanSpaces(
     firstMatch(
       complementary,
-      /DATA\s+DA\s+CIRURGIA\s*:?\s*\d{2}\/\d{2}\/\d{4}\s*[-–—]?\s*CIRURGIA\s*:?\s*(.*?)\s*[-–—]\s*PRESTACAO\s+DE\s+SERVICOS/i
+      new RegExp(
+        surgeryDateLabel +
+          "\\s*:?\\s*\\d{1,3}[\\/. -]\\d{1,2}[\\/. -]\\d{3,4}" +
+          "\\s*[-–—/]?\\s*CIRURGIA\\s*:?\\s*(.*?)\\s*[-–—/]\\s*PRESTACAO\\s+DE\\s+SERVICOS",
+        "i"
+      )
     ) ||
     firstMatch(
       complementary,
-      /[-–—]\s*CIRURGIA\s*:?\s*(.*?)\s*[-–—]\s*PRESTACAO\s+DE\s+SERVICOS/i
+      /[-–—/]\s*CIRURGIA\s*:?\s*(.*?)\s*[-–—/]\s*PRESTACAO\s+DE\s+SERVICOS/i
     )
   );
   note.cirurgia.tipoPadronizado = note.cirurgia.tipoOriginal;
