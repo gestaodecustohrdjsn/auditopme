@@ -267,19 +267,23 @@ export function parseMedpro(text, file, meta = {}) {
     || firstMatch(compact, /EMISSÃO:\s*\d{2}\/\d{2}\/\d{4}\s+VALOR TOTAL:\s*([\d.]+,\d{2})/i);
   note.nota.valorTotal = parseBrazilianNumber(totalRaw);
 
+  // O bloco complementar da MEDPRO muda bastante de pontuação entre emissões:
+  // "NOME DO PACIENTE: ... NOME DO MEDICO: ... / DATA DA CIRURGIA: ..."
+  // "NOME DO PACIENTE: ... - NOME DO MEDICO ... - DATA DA CIRURGIA ..."
+  // Por isso, os rótulos são tratados como âncoras e ":" / "-" / "|" são opcionais.
   note.paciente.nome = cleanSpaces(firstMatch(
     complementary,
-    /NOME DO PACIENTE:\s*(.*?)\s+NOME DO MEDICO:/i
+    /NOME\s+DO\s+PACIENTE\s*:?\s*(.*?)\s*[-/;]?\s*NOME\s+DO\s+MEDICO\b/i
   )).replace(/[\s/|;-]+$/, "");
 
   note.paciente.cpf = firstMatch(
     complementary,
-    /(?:CPF(?: DO PACIENTE)?|CPF PACIENTE)\s*:?\s*(\d{3}\.?\d{3}\.?\d{3}-?\d{2})/i
+    /(?:CPF(?:\s+DO\s+PACIENTE)?|CPF\s+PACIENTE)\s*:?\s*(\d{3}\.?\d{3}\.?\d{3}-?\d{2})/i
   );
 
   const doctorsRaw = cleanSpaces(firstMatch(
     complementary,
-    /NOME DO MEDICO:\s*(.*?)\s+DATA\s+DA\s+CIRURGIA:/i
+    /NOME\s+DO\s+MEDICO\s*:?\s*(.*?)\s*[-/;]?\s*DATA\s+DA\s+CIRURGIA\b/i
   )).replace(/[\s/|;-]+$/, "");
 
   note.profissionais.medicos = doctorsRaw
@@ -288,13 +292,23 @@ export function parseMedpro(text, file, meta = {}) {
 
   note.cirurgia.data = firstMatch(
     complementary,
-    /DATA\s+DA\s+CIRURGIA:\s*(\d{2}\/\d{2}\/\d{4})/i
+    /DATA\s+DA\s+CIRURGIA\s*:?\s*(\d{2}\/\d{2}\/\d{4})/i
   );
   note.cirurgia.competencia = formatCompetence(note.cirurgia.data);
-  note.cirurgia.tipoOriginal = cleanSpaces(firstMatch(
-    complementary,
-    /-\s*CIRURGIA:\s*(.*?)\s*-\s*PRESTACAO DE SERVICOS/i
-  ));
+
+  // Quando há procedimento, ele normalmente vem depois da própria data:
+  // DATA DA CIRURGIA ... - CIRURGIA ... - PRESTACAO DE SERVICOS
+  // Ancorar na data evita confundir "DA CIRURGIA" com o rótulo do procedimento.
+  note.cirurgia.tipoOriginal = cleanSpaces(
+    firstMatch(
+      complementary,
+      /DATA\s+DA\s+CIRURGIA\s*:?\s*\d{2}\/\d{2}\/\d{4}\s*[-–—]?\s*CIRURGIA\s*:?\s*(.*?)\s*[-–—]\s*PRESTACAO\s+DE\s+SERVICOS/i
+    ) ||
+    firstMatch(
+      complementary,
+      /[-–—]\s*CIRURGIA\s*:?\s*(.*?)\s*[-–—]\s*PRESTACAO\s+DE\s+SERVICOS/i
+    )
+  );
   note.cirurgia.tipoPadronizado = note.cirurgia.tipoOriginal;
 
   note.itens = extractItems(normalized, meta);
