@@ -1,60 +1,79 @@
-const URL_KEY = "auditopme_backend_url";
-const TOKEN_KEY = "auditopme_backend_token";
+const BACKEND_URL = "https://script.google.com/macros/s/AKfycbxGDM13w848zMqbe4oL9HPvm3I3Ck6q_ZuORg6y3ZHYHUIJSlzWfY7kYWbU5-yTsP5G/exec";
+const SESSION_KEY = "auditopme_session";
+const USER_KEY = "auditopme_user";
 
 export function getBackendConfig() {
   return {
-    url: localStorage.getItem(URL_KEY) || "",
-    token: sessionStorage.getItem(TOKEN_KEY) || "",
+    url: BACKEND_URL,
+    token: sessionStorage.getItem(SESSION_KEY) || "",
+    user: sessionStorage.getItem(USER_KEY) || "",
   };
 }
 
-export function saveBackendConfig({ url, token }) {
-  const normalized = normalizeUrl(url);
-  if (normalized) localStorage.setItem(URL_KEY, normalized);
-  else localStorage.removeItem(URL_KEY);
-
-  if (token) sessionStorage.setItem(TOKEN_KEY, token.trim());
-  else sessionStorage.removeItem(TOKEN_KEY);
-
-  return getBackendConfig();
+export function isLoggedIn() {
+  return Boolean(sessionStorage.getItem(SESSION_KEY));
 }
 
-export function clearBackendToken() {
-  sessionStorage.removeItem(TOKEN_KEY);
+export function getLoggedUser() {
+  return sessionStorage.getItem(USER_KEY) || "";
+}
+
+export async function loginBackend(username, password) {
+  const result = await sendRequest("login", {
+    username: String(username || "").trim(),
+    password: String(password || ""),
+  }, { includeSession: false, timeout: 30000 });
+
+  if (!result?.sessionToken) throw new Error("O login não retornou uma sessão válida.");
+  sessionStorage.setItem(SESSION_KEY, result.sessionToken);
+  sessionStorage.setItem(USER_KEY, result.username || String(username || "").trim());
+  return result;
+}
+
+export async function logoutBackend() {
+  try {
+    if (isLoggedIn()) await backendRequest("logout", {}, { timeout: 10000 });
+  } catch (_) {
+    // A sessão local deve ser encerrada mesmo se o backend estiver indisponível.
+  } finally {
+    clearBackendSession();
+  }
+}
+
+export function clearBackendSession() {
+  sessionStorage.removeItem(SESSION_KEY);
+  sessionStorage.removeItem(USER_KEY);
 }
 
 export async function backendRequest(action, payload = {}, options = {}) {
-  const { url, token } = getBackendConfig();
-  if (!url) throw new Error("URL do Apps Script não configurada.");
-  if (!token) throw new Error("Token de acesso não informado.");
+  return sendRequest(action, payload, { ...options, includeSession: true });
+}
+
+async function sendRequest(action, payload = {}, options = {}) {
+  const sessionToken = options.includeSession === false ? "" : sessionStorage.getItem(SESSION_KEY) || "";
+  if (options.includeSession !== false && !sessionToken) throw new Error("Faça login para continuar.");
 
   const requestId = crypto.randomUUID();
   const body = {
     action,
     requestId,
-    token,
+    sessionToken,
     payload,
     client: {
       app: "AuditOPME",
-      version: "0.5.0",
+      version: "0.5.1",
       sentAt: new Date().toISOString(),
     },
   };
 
-  await fetch(url, {
+  await fetch(BACKEND_URL, {
     method: "POST",
     mode: "no-cors",
     headers: { "Content-Type": "text/plain;charset=UTF-8" },
     body: JSON.stringify(body),
   });
 
-  return pollJob(url, requestId, options.timeout ?? 30000);
-}
-
-function normalizeUrl(value) {
-  const url = String(value || "").trim();
-  if (!url) return "";
-  return url.replace(/\/+$/, "");
+  return pollJob(BACKEND_URL, requestId, options.timeout ?? 30000);
 }
 
 async function pollJob(url, requestId, timeoutMs) {
