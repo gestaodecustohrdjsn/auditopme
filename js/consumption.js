@@ -11,6 +11,10 @@ const results = document.querySelector("#consumption-results");
 const importButton = document.querySelector("#consumption-import");
 const clearButton = document.querySelector("#consumption-clear");
 const batchMessage = document.querySelector("#consumption-batch-message");
+const failuresSection = document.querySelector("#consumption-failures");
+const failuresCount = document.querySelector("#consumption-failures-count");
+const failuresList = document.querySelector("#consumption-failures-list");
+const copyFailuresButton = document.querySelector("#consumption-copy-failures");
 
 const state = {
   entries: new Map(),
@@ -19,7 +23,7 @@ const state = {
   deparas: [],
   busy: false,
   totalFiles: 0,
-  failedFiles: 0,
+  failedFiles: [],
 };
 
 if (input && selectButton && dropZone) {
@@ -43,6 +47,7 @@ if (input && selectButton && dropZone) {
   clearButton.addEventListener("click", clearBatch);
   importButton.addEventListener("click", importConsumption);
   results.addEventListener("click", onResultsClick);
+  copyFailuresButton?.addEventListener("click", copyFailureNames);
 
   window.addEventListener("auditopme:backend-connected", () => {
     loadDeparas();
@@ -72,7 +77,11 @@ async function handleFiles(files) {
       const assessment = assessConsumption(note);
 
       if (!assessment.ready) {
-        state.failedFiles += 1;
+        state.failedFiles.push({
+          fileName: file.name,
+          reasons: assessment.errors.length ? assessment.errors : ["Não foi possível validar os campos obrigatórios."],
+        });
+        refreshFailures();
         updateSummary();
         continue;
       }
@@ -89,7 +98,11 @@ async function handleFiles(files) {
       refresh();
     } catch (error) {
       console.error("Falha na leitura de consumo:", file.name, error);
-      state.failedFiles += 1;
+      state.failedFiles.push({
+        fileName: file.name,
+        reasons: [error?.message || "Erro inesperado durante a leitura do PDF."],
+      });
+      refreshFailures();
       updateSummary();
     }
   }
@@ -252,7 +265,7 @@ function updateSummary() {
 
   setText("consumption-sum-files", state.totalFiles);
   setText("consumption-sum-ready", entries.length);
-  setText("consumption-sum-errors", state.failedFiles);
+  setText("consumption-sum-errors", state.failedFiles.length);
   setText("consumption-sum-items", items);
 
   importButton.disabled = state.busy || !ready.length || !logged;
@@ -260,7 +273,7 @@ function updateSummary() {
 
   const parts = [];
   if (entries.length) parts.push(`${entries.length} nota(s) lida(s) corretamente`);
-  if (state.failedFiles) parts.push(`${state.failedFiles} PDF(s) não entrou(aram) na lista`);
+  if (state.failedFiles.length) parts.push(`${state.failedFiles.length} PDF(s) não entrou(aram) na lista`);
   if (!logged) parts.push("faça login para importar");
   batchMessage.textContent = parts.length ? parts.join(" • ") : "Somente notas lidas corretamente aparecem na lista abaixo.";
 }
@@ -339,18 +352,90 @@ function resetBatchAfterImport() {
   state.entries.clear();
   state.sequence = 1;
   state.loteId = crypto.randomUUID();
-  state.totalFiles = 0;
-  state.failedFiles = 0;
   results.innerHTML = "";
-  summary.classList.add("hidden");
   resultsSection.classList.add("hidden");
   input.value = "";
+
+  if (state.failedFiles.length) {
+    state.totalFiles = state.failedFiles.length;
+    summary.classList.remove("hidden");
+    refreshFailures();
+    updateSummary();
+  } else {
+    state.totalFiles = 0;
+    summary.classList.add("hidden");
+    refreshFailures();
+  }
 }
 
 function clearBatch() {
   if (state.busy) return;
-  resetBatchAfterImport();
+  state.entries.clear();
+  state.sequence = 1;
+  state.loteId = crypto.randomUUID();
+  state.totalFiles = 0;
+  state.failedFiles = [];
+  results.innerHTML = "";
+  summary.classList.add("hidden");
+  resultsSection.classList.add("hidden");
+  input.value = "";
+  refreshFailures();
   updateSummary();
+}
+
+function refreshFailures() {
+  if (!failuresSection || !failuresList || !failuresCount) return;
+
+  failuresCount.textContent = state.failedFiles.length;
+  failuresSection.classList.toggle("hidden", !state.failedFiles.length);
+  failuresList.innerHTML = "";
+
+  for (const failure of state.failedFiles) {
+    const article = document.createElement("article");
+    article.className = "consumption-failure-item";
+
+    const title = document.createElement("strong");
+    title.textContent = failure.fileName;
+
+    const reasons = document.createElement("ul");
+    for (const reason of failure.reasons || []) {
+      const li = document.createElement("li");
+      li.textContent = reason;
+      reasons.appendChild(li);
+    }
+
+    article.appendChild(title);
+    article.appendChild(reasons);
+    failuresList.appendChild(article);
+  }
+
+  if (copyFailuresButton) {
+    copyFailuresButton.disabled = !state.failedFiles.length;
+    copyFailuresButton.textContent = "Copiar nomes";
+  }
+}
+
+async function copyFailureNames() {
+  if (!state.failedFiles.length) return;
+  const text = state.failedFiles.map(item => item.fileName).join("\n");
+
+  try {
+    await navigator.clipboard.writeText(text);
+    copyFailuresButton.textContent = "Copiado ✓";
+    window.setTimeout(() => {
+      if (copyFailuresButton) copyFailuresButton.textContent = "Copiar nomes";
+    }, 1800);
+  } catch (_) {
+    const textarea = document.createElement("textarea");
+    textarea.value = text;
+    textarea.style.position = "fixed";
+    textarea.style.opacity = "0";
+    document.body.appendChild(textarea);
+    textarea.select();
+    document.execCommand("copy");
+    textarea.remove();
+    copyFailuresButton.textContent = "Copiado ✓";
+  }
 }
 
 function showConsumptionToast(message) {
