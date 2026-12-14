@@ -29,13 +29,31 @@ function extractAccessKey(compact) {
   return "";
 }
 
-function extractNfAndSerie(normalized, fileName = "") {
-  const fileNf = firstMatch(fileName, /\bNF\s*(\d{3,})\b/i);
-  const block = normalized.match(/NF-E[\s\S]{0,120}?N[º°]?\s*[\r\n ]*Série:\s*[\r\n ]*(\d+)\s*[\r\n ]*(\d+)/i);
-  if (block) return { numeroNF: block[1], serieNF: block[2] };
+function extractNfAndSerie(normalized, fileName = "", accessKey = "") {
+  // 1) Prioriza o número impresso no cabeçalho do DANFE.
+  // Variações observadas: "N.º 28880", "Nº 28880", "N° 28880".
+  const printedNf = firstMatch(
+    normalized,
+    /\bN\s*\.?\s*[º°o]?\s*:?\s*(\d{3,})\b/i
+  );
 
-  const fallback = normalized.match(/Série:\s*[\r\n ]*(\d{3,})\s*[\r\n ]*(\d+)/i);
-  return { numeroNF: fileNf || fallback?.[1] || "", serieNF: fallback?.[2] || "" };
+  // 2) O nome do arquivo é apenas fallback, pois nem sempre contém "NF".
+  const fileNf = firstMatch(fileName, /\bNF\s*(\d{3,})\b/i)
+    || firstMatch(fileName, /^\s*(\d{3,})\b/i);
+
+  // Série costuma estar logo abaixo do número no DANFE.
+  const printedSerie = firstMatch(normalized, /S[ée]rie\s*:\s*(\d{1,3})\b/i);
+
+  // 3) Fallback fiscal: a chave NF-e de 44 dígitos contém série e nNF.
+  // Estrutura: cUF(2)+AAMM(4)+CNPJ(14)+mod(2)+serie(3)+nNF(9)+...
+  const key = String(accessKey || "").replace(/\D/g, "");
+  const keySerie = key.length === 44 ? String(Number(key.slice(22, 25))) : "";
+  const keyNf = key.length === 44 ? String(Number(key.slice(25, 34))) : "";
+
+  return {
+    numeroNF: printedNf || fileNf || keyNf || "",
+    serieNF: printedSerie || keySerie || "",
+  };
 }
 
 function cleanDescription(value) {
@@ -231,10 +249,10 @@ export function parseMedpro(text, file, meta = {}) {
   note.documento.fornecedor = "MEDPRO MEDICAMENTOS E MAT.HOSP LTDA EPP";
   note.documento.cnpjFornecedor = firstMatch(compact, /(14\.927\.939\/0001-00)/i);
 
-  const ids = extractNfAndSerie(normalized, file?.name || "");
+  note.documento.chaveAcesso = extractAccessKey(compact);
+  const ids = extractNfAndSerie(normalized, file?.name || "", note.documento.chaveAcesso);
   note.documento.numeroNF = ids.numeroNF;
   note.documento.serieNF = ids.serieNF;
-  note.documento.chaveAcesso = extractAccessKey(compact);
   note.documento.pedido = firstMatch(compact, /PEDIDO:\s*#?\s*(\d+)/i);
 
   note.nota.dataEmissao = firstMatch(compact, /DATA DA EMISSÃO\s*(\d{2}\/\d{2}\/\d{4})/i)
