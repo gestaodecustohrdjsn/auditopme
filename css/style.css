@@ -442,3 +442,15 @@ tr:last-child td { border-bottom: 0; }
   .consumption-failure-actions { width: 100%; }
   .consumption-failure-actions .btn { flex: 1; }
 }
+
+
+/* v0.5.8 — correção manual de notas não lidas */
+.consumption-failure-item-actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 10px;
+}
+#consumption-fix-file {
+  overflow-wrap: anywhere;
+  font-weight: 700;
+}
