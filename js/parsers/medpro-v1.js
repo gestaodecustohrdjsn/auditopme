@@ -270,7 +270,7 @@ export function parseMedpro(text, file, meta = {}) {
   note.cirurgia.competencia = formatCompetence(note.cirurgia.data);
   note.cirurgia.tipoOriginal = cleanSpaces(firstMatch(
     complementary,
-    /-?\s*CIRURGIA:\s*(.*?)\s*-?\s*PRESTACAO DE SERVICOS/i
+    /-\s*CIRURGIA:\s*(.*?)\s*-\s*PRESTACAO DE SERVICOS/i
   ));
   note.cirurgia.tipoPadronizado = note.cirurgia.tipoOriginal;
 
