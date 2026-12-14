@@ -1,5 +1,5 @@
-const AUDITOPME_BACKEND_VERSION = '0.5.1';
-const AUDITOPME_SCHEMA_VERSION = '3';
+const AUDITOPME_BACKEND_VERSION = '0.5.2';
+const AUDITOPME_SCHEMA_VERSION = '4';
 
 const JOB_PREFIX = 'AUDITOPME_JOB_';
 const SESSION_PREFIX = 'AUDITOPME_SESSION_';
@@ -24,13 +24,21 @@ const SHEET_HEADERS = {
   LAYOUTS: ['id_layout','fornecedor','cnpj_fornecedor','layout','parser','ativo','atualizado_em','observacao'],
   CONFIG: ['chave','valor','descricao'],
   CONSUMO: [
-    'numero_nf','paciente','cpf','medicos','data_cirurgia','competencia','tipo_cirurgia_original','tipo_cirurgia',
-    'fornecedor','cnpj_fornecedor','serie_nf','chave_acesso','pedido','data_emissao','valor_total_nf','qtd_itens_nf',
-    'qtd_unidades_nf','codigo_item','descricao_original','descricao_padronizada','descricao_final','ncm','cst','cfop',
-    'unidade','quantidade','valor_unitario','valor_total_item','arquivo_nome','layout','parser','data_importacao',
-    'usuario_importacao','origem','chave_consumo','id_lote'
+    'id_nota','numero_nf','paciente','cpf','medicos','data_cirurgia','competencia','tipo_cirurgia_original','tipo_cirurgia',
+    'fornecedor','cnpj_fornecedor','serie_nf','chave_acesso','pedido','data_emissao','qtd_itens_nf','qtd_unidades_nf',
+    'codigo_item','descricao_original','descricao_padronizada','descricao_final','ncm','cst','cfop','unidade','quantidade',
+    'valor_unitario','valor_total_item','arquivo_nome','layout','parser','data_importacao','usuario_importacao','origem',
+    'chave_consumo','id_lote'
   ],
 };
+
+const CONSUMO_HEADERS_V3 = [
+  'numero_nf','paciente','cpf','medicos','data_cirurgia','competencia','tipo_cirurgia_original','tipo_cirurgia',
+  'fornecedor','cnpj_fornecedor','serie_nf','chave_acesso','pedido','data_emissao','valor_total_nf','qtd_itens_nf',
+  'qtd_unidades_nf','codigo_item','descricao_original','descricao_padronizada','descricao_final','ncm','cst','cfop',
+  'unidade','quantidade','valor_unitario','valor_total_item','arquivo_nome','layout','parser','data_importacao',
+  'usuario_importacao','origem','chave_consumo','id_lote'
+];
 
 function setupAuditOPME() {
   const ss = SpreadsheetApp.getActive();
@@ -42,7 +50,8 @@ function setupAuditOPME() {
   ss.setSpreadsheetLocale('pt_BR');
   ss.setSpreadsheetTimeZone('America/Campo_Grande');
 
-  Object.keys(SHEET_HEADERS).forEach(name => ensureSheet_(ss, name, SHEET_HEADERS[name]));
+  ensureConsumptionSheet_(ss);
+  Object.keys(SHEET_HEADERS).filter(name => name !== 'CONSUMO').forEach(name => ensureSheet_(ss, name, SHEET_HEADERS[name]));
   seedConfig_(ss);
   seedLayout_(ss);
   formatSheets_(ss);
@@ -366,6 +375,7 @@ function importConsumptionBatch_(payload, client, username) {
       existingKeys.add(uniqueKey);
       seen.add(uniqueKey);
 
+      const noteId = Utilities.getUuid();
       const surgeryDate = parseBrDate_(note.dataCirurgia);
       const issueDate = parseBrDate_(note.dataEmissao);
       const competenceDate = firstDayOfMonth_(surgeryDate);
@@ -377,6 +387,7 @@ function importConsumptionBatch_(payload, client, username) {
         const finalDescription = item.descricaoPadronizada || item.descricaoOriginal || '';
 
         rows.push([
+          noteId,
           note.numeroNF,
           note.paciente,
           note.cpf,
@@ -391,7 +402,6 @@ function importConsumptionBatch_(payload, client, username) {
           note.chaveAcesso,
           note.pedido,
           issueDate,
-          number_(note.valorTotalNF),
           note.itens.length,
           units,
           item.codigo,
@@ -419,6 +429,7 @@ function importConsumptionBatch_(payload, client, username) {
       results.push({
         clientId: entry.clientId,
         status: 'IMPORTED',
+        idNota: noteId,
         numeroNF: note.numeroNF,
         uniqueKey: uniqueKey,
         itemCount: note.itens.length,
@@ -846,6 +857,66 @@ function assertSchemaReady_() {
   });
 }
 
+function ensureConsumptionSheet_(ss) {
+  let sheet = ss.getSheetByName('CONSUMO');
+  const headers = SHEET_HEADERS.CONSUMO;
+
+  if (!sheet) sheet = ss.insertSheet('CONSUMO');
+
+  const empty = sheet.getLastRow() === 0 ||
+    (sheet.getLastRow() === 1 && sheet.getRange(1,1).getDisplayValue() === '');
+
+  if (empty) {
+    sheet.clear();
+    sheet.getRange(1,1,1,headers.length).setValues([headers]);
+  } else {
+    const width = Math.max(sheet.getLastColumn(), headers.length, CONSUMO_HEADERS_V3.length);
+    const current = sheet.getRange(1,1,1,width).getDisplayValues()[0].slice(0,headers.length);
+    const currentMatches = headers.every((header,i) => current[i] === header);
+
+    if (!currentMatches) {
+      const old = sheet.getRange(1,1,1,CONSUMO_HEADERS_V3.length).getDisplayValues()[0];
+      const oldMatches = CONSUMO_HEADERS_V3.every((header,i) => old[i] === header);
+
+      if (!oldMatches) {
+        throw new Error('A aba CONSUMO possui uma estrutura desconhecida. Faça uma cópia antes de ajustar manualmente.');
+      }
+
+      const data = sheet.getLastRow() > 1
+        ? sheet.getRange(2,1,sheet.getLastRow()-1,CONSUMO_HEADERS_V3.length).getValues()
+        : [];
+
+      const noteIds = new Map();
+      const migrated = data.map(row => {
+        const obj = {};
+        CONSUMO_HEADERS_V3.forEach((header,i) => obj[header] = row[i]);
+
+        const groupKey = text_(obj.chave_consumo) || [
+          text_(obj.cnpj_fornecedor),
+          text_(obj.serie_nf),
+          text_(obj.numero_nf)
+        ].join('|');
+
+        if (!noteIds.has(groupKey)) noteIds.set(groupKey, Utilities.getUuid());
+
+        return headers.map(header => {
+          if (header === 'id_nota') return noteIds.get(groupKey);
+          return Object.prototype.hasOwnProperty.call(obj,header) ? obj[header] : '';
+        });
+      });
+
+      sheet.clearContents();
+      sheet.getRange(1,1,1,headers.length).setValues([headers]);
+      if (migrated.length) {
+        sheet.getRange(2,1,migrated.length,headers.length).setValues(migrated);
+      }
+    }
+  }
+
+  sheet.setFrozenRows(1);
+  sheet.getRange(1,1,1,headers.length).setFontWeight('bold').setBackground('#e9f3f3');
+}
+
 function ensureSheet_(ss,name,headers) {
   let sheet = ss.getSheetByName(name);
   if (!sheet) sheet = ss.insertSheet(name);
@@ -882,7 +953,7 @@ function seedConfig_(ss) {
     ['armazenar_pdf','false','PDFs não são armazenados nesta versão.'],
     ['persistir_dados_auditoria','false','A base NOTAS/ITENS da auditoria permanece sem dados pessoais.'],
     ['persistir_dados_consumo_paciente','true','A base CONSUMO armazena paciente/CPF/médicos quando presentes no documento.'],
-    ['identificador_consumo','numero_nf','O número da NF é repetido em todas as linhas de itens daquela nota.'],
+    ['identificador_consumo','id_nota + numero_nf','id_nota é exclusivo por nota; numero_nf permanece visível e pode se repetir entre fornecedores.'],
   ];
 
   const existing = sheet.getLastRow() >= 2
@@ -941,7 +1012,6 @@ function formatSheets_(ss) {
       ['data_cirurgia','dd/mm/yyyy'],
       ['competencia','mm/yyyy'],
       ['data_emissao','dd/mm/yyyy'],
-      ['valor_total_nf','R$ #,##0.00'],
       ['quantidade','0.####'],
       ['valor_unitario','R$ #,##0.0000'],
       ['valor_total_item','R$ #,##0.00'],
