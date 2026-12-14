@@ -18,12 +18,13 @@
     </div>
     <nav class="app-nav" aria-label="Navegação principal">
       <button class="app-nav-button active" type="button" data-view="audit">Auditoria</button>
+      <button class="app-nav-button" type="button" data-view="consumption">Consumo</button>
       <button class="app-nav-button" type="button" data-view="dashboard">Dashboard</button>
     </nav>
     <div class="topbar-actions">
       <span id="backend-status" class="backend-status offline">Base não conectada</span>
       <button id="backend-configure" class="btn btn-secondary btn-compact" type="button">Configurar base</button>
-      <div class="version">v0.4.0</div>
+      <div class="version">v0.5.0</div>
     </div>
   </header>
 
@@ -70,6 +71,49 @@
       <div id="results" class="results-grid"></div>
     </section>
     </div>
+
+    <section id="consumption-view" class="consumption-view hidden" aria-labelledby="consumption-title">
+      <div class="consumption-heading">
+        <div>
+          <span class="eyebrow">Importação operacional</span>
+          <h2 id="consumption-title">Importação de consumo</h2>
+          <p>Leia as notas, separe as pendências e envie para a base uma linha por item consumido, preservando o contexto da cirurgia.</p>
+        </div>
+      </div>
+
+      <section class="upload-panel" aria-labelledby="consumption-upload-title">
+        <div id="consumption-drop-zone" class="drop-zone compact-drop-zone" tabindex="0" role="button" aria-label="Selecionar ou arrastar arquivos PDF para importação de consumo">
+          <div class="upload-icon" aria-hidden="true">⇧</div>
+          <h3 id="consumption-upload-title">Arraste as notas de consumo aqui</h3>
+          <p>Os PDFs são lidos no navegador antes da importação.</p>
+          <button id="consumption-select-files" class="btn btn-primary" type="button">Selecionar PDFs</button>
+          <input id="consumption-file-input" type="file" accept="application/pdf,.pdf" multiple hidden />
+        </div>
+      </section>
+
+      <section id="consumption-summary" class="consumption-summary hidden" aria-live="polite">
+        <div class="summary-card"><span>PDFs lidos</span><strong id="consumption-sum-files">0</strong></div>
+        <div class="summary-card"><span>Prontos</span><strong id="consumption-sum-ready">0</strong></div>
+        <div class="summary-card"><span>Com problema</span><strong id="consumption-sum-errors">0</strong></div>
+        <div class="summary-card"><span>Pendências separadas</span><strong id="consumption-sum-separated">0</strong></div>
+        <div class="summary-card"><span>Itens prontos</span><strong id="consumption-sum-items">0</strong></div>
+      </section>
+
+      <section id="consumption-results-section" class="consumption-results-section hidden">
+        <div class="section-heading">
+          <div>
+            <span class="eyebrow">Lote de consumo</span>
+            <h2>Cirurgias identificadas</h2>
+            <p id="consumption-batch-message" class="rules-info">Somente os registros marcados como prontos serão importados.</p>
+          </div>
+          <div class="section-actions">
+            <button id="consumption-import" class="btn btn-primary" type="button" disabled>Importar consumo</button>
+            <button id="consumption-clear" class="btn btn-secondary" type="button">Limpar lote</button>
+          </div>
+        </div>
+        <div id="consumption-results" class="consumption-list"></div>
+      </section>
+    </section>
 
     <section id="dashboard-view" class="dashboard-view hidden" aria-labelledby="dashboard-title">
       <div class="dashboard-heading">
@@ -346,5 +390,6 @@
   <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
 
   <script type="module" src="./js/app.js"></script>
+  <script type="module" src="./js/consumption.js"></script>
 </body>
 </html>
