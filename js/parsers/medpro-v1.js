@@ -273,7 +273,7 @@ export function parseMedpro(text, file, meta = {}) {
   // Por isso, os rótulos são tratados como âncoras e ":" / "-" / "|" são opcionais.
   note.paciente.nome = cleanSpaces(firstMatch(
     complementary,
-    /NOME\s+DO\s+PACIENTE\s*:?\s*(.*?)\s*[-/;]?\s*NOME\s+DO\s+MEDICO\b/i
+    /NOME\s+DO\s+PACIENTE\s*:?\s*(.*?)\s*[-/;]?\s*NOME\s+DO\s+M[ÉE]DICO\b/i
   )).replace(/[\s/|;-]+$/, "");
 
   note.paciente.cpf = firstMatch(
@@ -283,7 +283,7 @@ export function parseMedpro(text, file, meta = {}) {
 
   const doctorsRaw = cleanSpaces(firstMatch(
     complementary,
-    /NOME\s+DO\s+MEDICO\s*:?\s*(.*?)\s*[-/;]?\s*DATA\s+DA\s+CIRURGIA\b/i
+    /NOME\s+DO\s+M[ÉE]DICO\s*:?\s*(.*?)\s*[-/;]?\s*DATA\s+DA\s+CIRURGIA\b/i
   )).replace(/[\s/|;-]+$/, "");
 
   note.profissionais.medicos = doctorsRaw
