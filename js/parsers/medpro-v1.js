@@ -30,29 +30,34 @@ function extractAccessKey(compact) {
 }
 
 function extractNfAndSerie(normalized, fileName = "", accessKey = "") {
-  // 1) Prioriza o número impresso no cabeçalho do DANFE.
-  // Variações observadas: "N.º 28880", "Nº 28880", "N° 28880".
-  const printedNf = firstMatch(
+  // A camada de texto de alguns DANFEs vem em ordem diferente da aparência visual:
+  // "N.º" -> "Série:" -> "28880" -> "1".
+  const stackedBlock = normalized.match(
+    /\bN\s*\.?\s*[º°o]?\s*[\r\n ]*S[ée]rie\s*:\s*[\r\n ]*(\d{3,})\s*[\r\n ]*(\d{1,3})\b/i
+  );
+
+  // Outros PDFs mantêm a ordem visual: "N.º 28880".
+  const directNf = firstMatch(
     normalized,
     /\bN\s*\.?\s*[º°o]?\s*:?\s*(\d{3,})\b/i
   );
 
-  // 2) O nome do arquivo é apenas fallback, pois nem sempre contém "NF".
+  // O nome do arquivo é fallback útil para lotes renomeados pelo número da NF.
   const fileNf = firstMatch(fileName, /\bNF\s*(\d{3,})\b/i)
     || firstMatch(fileName, /^\s*(\d{3,})\b/i);
 
-  // Série costuma estar logo abaixo do número no DANFE.
-  const printedSerie = firstMatch(normalized, /S[ée]rie\s*:\s*(\d{1,3})\b/i);
+  // Série direta só é aceita quando já aparece como valor curto após o rótulo.
+  const directSerie = firstMatch(normalized, /S[ée]rie\s*:\s*(\d{1,3})\b/i);
 
-  // 3) Fallback fiscal: a chave NF-e de 44 dígitos contém série e nNF.
+  // Fallback fiscal: a chave NF-e de 44 dígitos contém série e nNF.
   // Estrutura: cUF(2)+AAMM(4)+CNPJ(14)+mod(2)+serie(3)+nNF(9)+...
   const key = String(accessKey || "").replace(/\D/g, "");
   const keySerie = key.length === 44 ? String(Number(key.slice(22, 25))) : "";
   const keyNf = key.length === 44 ? String(Number(key.slice(25, 34))) : "";
 
   return {
-    numeroNF: printedNf || fileNf || keyNf || "",
-    serieNF: printedSerie || keySerie || "",
+    numeroNF: stackedBlock?.[1] || directNf || fileNf || keyNf || "",
+    serieNF: stackedBlock?.[2] || directSerie || keySerie || "",
   };
 }
 
