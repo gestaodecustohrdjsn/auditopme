@@ -24,7 +24,7 @@
     <div class="topbar-actions">
       <span id="auth-status" class="backend-status offline">Não autenticado</span>
       <button id="logout-button" class="btn btn-secondary btn-compact hidden" type="button">Sair</button>
-      <div class="version">v0.5.3</div>
+      <div class="version">v0.5.4</div>
     </div>
   </header>
 
@@ -96,6 +96,18 @@
         <div class="summary-card"><span>Notas lidas</span><strong id="consumption-sum-ready">0</strong></div>
         <div class="summary-card"><span>Não lidas</span><strong id="consumption-sum-errors">0</strong></div>
         <div class="summary-card"><span>Itens prontos</span><strong id="consumption-sum-items">0</strong></div>
+      </section>
+
+      <section id="consumption-failures" class="consumption-failures hidden" aria-live="polite">
+        <div class="consumption-failures-head">
+          <div>
+            <span class="eyebrow">Revisar parser</span>
+            <h3>Arquivos não lidos <span id="consumption-failures-count">0</span></h3>
+            <p>Estes PDFs não entraram na fila de importação. O motivo abaixo ajuda a identificar o que precisa ser ajustado no leitor.</p>
+          </div>
+          <button id="consumption-copy-failures" class="btn btn-secondary btn-compact" type="button">Copiar nomes</button>
+        </div>
+        <div id="consumption-failures-list" class="consumption-failures-list"></div>
       </section>
 
       <section id="consumption-results-section" class="consumption-results-section hidden">
