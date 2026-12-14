@@ -137,14 +137,37 @@ function assessConsumption(note) {
   if (!note?.nota?.dataEmissao) addError("Data de emissão não identificada.");
   if (!Array.isArray(note?.itens) || !note.itens.length) addError("Nenhum item identificado.");
 
+  // validateAuditNote() grava alertas no momento da leitura inicial.
+  // Depois de uma correção manual, alguns desses alertas ficam obsoletos
+  // (ex.: "Data da cirurgia não identificada."). Aqui reaproveitamos apenas
+  // alertas que não dependem de campos que podem ter sido corrigidos na tela.
+  const staleFieldAlerts = new Set([
+    "Fornecedor não identificado.",
+    "Número da NF não identificado.",
+    "Data da cirurgia não identificada.",
+    "Data da cirurgia inválida.",
+    "Data de emissão não identificada.",
+    "Data de emissão inválida.",
+    "Tipo de cirurgia não identificado.",
+    "Nenhum item da nota foi identificado.",
+    "A cirurgia está datada após a emissão da NF. Conferir documento.",
+  ]);
+
   (note?.sistema?.alertas || []).forEach(alert => {
-    if (alert.message === "Tipo de cirurgia não identificado.") {
-      addWarning("Tipo de cirurgia não informado no documento.");
-      return;
-    }
+    if (staleFieldAlerts.has(alert.message)) return;
     if (alert.level === "error") addError(alert.message);
     else addWarning(alert.message);
   });
+
+  // Recalcula o aviso de cronologia usando os valores atuais,
+  // inclusive após edição manual.
+  if (isValidBrDate(note?.cirurgia?.data) && isValidBrDate(note?.nota?.dataEmissao)) {
+    const surgeryDate = brDateToDate(note.cirurgia.data);
+    const issueDate = brDateToDate(note.nota.dataEmissao);
+    if (surgeryDate > issueDate) {
+      addWarning("A cirurgia está datada após a emissão da NF. Conferir documento.");
+    }
+  }
 
   if (!note?.paciente?.cpf) addWarning("CPF não localizado.");
   if (!note?.profissionais?.medicos?.length) addWarning("Médico(s) não localizado(s).");
@@ -607,6 +630,12 @@ function digits(value) {
 
 function normalize(value) {
   return String(value || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/\s+/g, " ").trim().toUpperCase();
+}
+
+function brDateToDate(value) {
+  const match = String(value || "").match(/^(\d{2})\/(\d{2})\/(\d{4})$/);
+  if (!match) return null;
+  return new Date(Number(match[3]), Number(match[2]) - 1, Number(match[1]), 12, 0, 0);
 }
 
 function isValidBrDate(value) {
