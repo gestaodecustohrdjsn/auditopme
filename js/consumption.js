@@ -296,16 +296,43 @@ async function importConsumption() {
     (result.results || []).forEach(row => {
       const entry = state.entries.get(row.clientId);
       if (!entry) return;
-      if (row.status === "IMPORTED") entry.imported = true;
-      if (row.status === "DUPLICATE") entry.duplicate = true;
+
+      if (row.status === "IMPORTED") {
+        entry.imported = true;
+        return;
+      }
+
+      if (row.status === "DUPLICATE") {
+        entry.duplicate = true;
+        return;
+      }
+
+      if (row.status === "ERROR") {
+        state.failedFiles.push({
+          fileName: entry.fileName,
+          reasons: [row.error || "Falha na validação durante a importação."],
+        });
+        state.entries.delete(row.clientId);
+      }
     });
 
-    const message = `${result.importedNotes || 0} nota(s) importada(s) • ${result.importedItems || 0} linha(s) de item gravada(s) • ${result.duplicates || 0} duplicada(s) ignorada(s).`;
+    refreshFailures();
+
+    const parts = [
+      `${result.importedNotes || 0} nota(s) importada(s)`,
+      `${result.importedItems || 0} linha(s) gravada(s)`,
+    ];
+    if (result.duplicates) parts.push(`${result.duplicates} duplicada(s) ignorada(s)`);
+    if (result.failed) parts.push(`${result.failed} com erro`);
+
+    const message = parts.join(" • ");
     resetBatchAfterImport();
-    showConsumptionToast(message);
+    showConsumptionToast(message, result.failed ? "warning" : "success");
   } catch (error) {
     console.error(error);
-    batchMessage.textContent = error?.message || "Falha ao importar o consumo.";
+    const message = error?.message || "Falha ao importar o consumo.";
+    batchMessage.textContent = message;
+    showConsumptionToast(message, "error");
   } finally {
     state.busy = false;
     refresh();
@@ -438,16 +465,16 @@ async function copyFailureNames() {
   }
 }
 
-function showConsumptionToast(message) {
+function showConsumptionToast(message, type = "success") {
   const toast = document.querySelector("#toast");
   if (!toast) {
     window.alert(message);
     return;
   }
   toast.textContent = message;
-  toast.className = "toast";
+  toast.className = `toast ${type === "error" ? "error" : type === "warning" ? "warning" : ""}`;
   window.clearTimeout(showConsumptionToast.timer);
-  showConsumptionToast.timer = window.setTimeout(() => toast.classList.add("hidden"), 4200);
+  showConsumptionToast.timer = window.setTimeout(() => toast.classList.add("hidden"), 5200);
 }
 
 function setText(id, value) {
