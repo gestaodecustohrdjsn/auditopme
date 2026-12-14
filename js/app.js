@@ -1,6 +1,6 @@
 import { extractPdfText } from "./pdf-reader.js";
 import { processExtractedText, buildPersistableRecord } from "./audit.js";
-import { backendRequest, getBackendConfig, saveBackendConfig, clearBackendToken } from "./backend.js";
+import { backendRequest, getBackendConfig } from "./backend.js";
 import { validateAuditNote } from "./validators.js";
 import { formatCompetence, parseBrazilianNumber } from "./parsers/parser-base.js";
 import { initDashboard } from "./dashboard.js";
@@ -22,12 +22,6 @@ const deparaBox = document.querySelector("#depara-box");
 const rejectDialog = document.querySelector("#reject-dialog");
 const rejectForm = document.querySelector("#reject-form");
 const toast = document.querySelector("#toast");
-const backendStatus = document.querySelector("#backend-status");
-const backendConfigure = document.querySelector("#backend-configure");
-const backendDialog = document.querySelector("#backend-dialog");
-const backendForm = document.querySelector("#backend-form");
-const backendTestResult = document.querySelector("#backend-test-result");
-const backendDisconnect = document.querySelector("#backend-disconnect");
 const importApprovedButton = document.querySelector("#import-approved");
 
 const state = {
@@ -54,9 +48,6 @@ clearButton.addEventListener("click", clearResults);
 addItemButton.addEventListener("click", () => appendEditItemRow());
 editForm.addEventListener("submit", saveEdit);
 rejectForm.addEventListener("submit", saveRejection);
-backendConfigure.addEventListener("click", openBackendDialog);
-backendForm.addEventListener("submit", saveAndTestBackend);
-backendDisconnect.addEventListener("click", disconnectBackend);
 importApprovedButton.addEventListener("click", importApprovedNotes);
 
 results.addEventListener("click", event => {
@@ -79,6 +70,8 @@ document.querySelectorAll("[data-close-dialog]").forEach(button => {
 
 editForm.elements.tipoCirurgia.addEventListener("input", toggleDeparaBox);
 initDashboard();
+window.addEventListener("auditopme:login", () => initializeBackend());
+window.addEventListener("auditopme:logout", () => disconnectBackendState());
 initializeBackend();
 
 async function handleFiles(files) {
@@ -591,61 +584,37 @@ function reopenNote(id) {
 
 async function initializeBackend() {
   const config = getBackendConfig();
-  updateBackendStatus(false, config.url ? "Acesso não validado" : "Base não conectada");
-  if (!config.url || !config.token) return;
-  try {
-    await connectBackend(false);
-  } catch (error) {
-    console.warn("Backend não conectado automaticamente:", error);
-  }
-}
-
-function openBackendDialog() {
-  const config = getBackendConfig();
-  backendForm.elements.url.value = config.url || "";
-  backendForm.elements.token.value = config.token || "";
-  backendTestResult.classList.add("hidden");
-  backendTestResult.textContent = "";
-  backendDialog.showModal();
-}
-
-async function saveAndTestBackend(event) {
-  event.preventDefault();
-  const url = backendForm.elements.url.value.trim();
-  const token = backendForm.elements.token.value.trim();
-  if (!url || !token) {
-    showBackendTest("Informe a URL e o token.", "error");
-    return;
-  }
-  saveBackendConfig({ url, token });
-  showBackendTest("Testando conexão…", "loading");
-  try {
-    await connectBackend(true);
-    backendDialog.close();
-    showToast("Base de dados conectada.");
-  } catch (error) {
+  if (!config.token) {
     state.backend.connected = false;
     state.backend.info = null;
-    updateBackendStatus(false, "Falha na conexão");
     updateImportButton();
-    showBackendTest(error.message, "error");
+    return;
+  }
+
+  try {
+    await connectBackend();
+  } catch (error) {
+    console.warn("Sessão do backend indisponível:", error);
+    state.backend.connected = false;
+    state.backend.info = null;
+    updateImportButton();
   }
 }
 
-async function connectBackend(showResult = false) {
+async function connectBackend() {
   state.backend.busy = true;
   state.backend.connected = false;
   updateImportButton();
+
   try {
     const info = await backendRequest("health", {}, { timeout: 20000 });
     state.backend.connected = Boolean(info?.ready);
     state.backend.info = info;
-    updateBackendStatus(state.backend.connected, state.backend.connected ? `Base conectada • ${info.spreadsheetName || "Google Sheets"}` : "Base indisponível");
+
     if (state.backend.connected) {
       await loadPersistentDeparas();
       window.dispatchEvent(new CustomEvent("auditopme:backend-connected", { detail: info }));
     }
-    if (showResult) showBackendTest(`Conectado a “${info.spreadsheetName || "Google Sheets"}”.`, "success");
     return info;
   } finally {
     state.backend.busy = false;
@@ -653,28 +622,13 @@ async function connectBackend(showResult = false) {
   }
 }
 
-function disconnectBackend() {
-  clearBackendToken();
+function disconnectBackendState() {
   state.backend.connected = false;
   state.backend.info = null;
   state.deparas = state.deparas.filter(rule => !rule.persisted);
-  updateBackendStatus(false, "Base não conectada");
   updateRulesInfo();
   updateImportButton();
-  backendDialog.close();
   window.dispatchEvent(new CustomEvent("auditopme:backend-disconnected"));
-  showToast("Base desconectada do navegador atual.");
-}
-
-function updateBackendStatus(connected, text) {
-  backendStatus.textContent = text;
-  backendStatus.classList.toggle("online", connected);
-  backendStatus.classList.toggle("offline", !connected);
-}
-
-function showBackendTest(message, type) {
-  backendTestResult.textContent = message;
-  backendTestResult.className = `backend-test-result ${type || ""}`;
 }
 
 async function loadPersistentDeparas() {
@@ -711,7 +665,7 @@ function updateImportButton() {
   const count = getImportableEntries().length;
   importApprovedButton.textContent = count ? `Importar aprovadas (${count})` : "Importar aprovadas";
   importApprovedButton.disabled = !count || !state.backend.connected || state.backend.busy;
-  if (!state.backend.connected) importApprovedButton.title = "Conecte a base de dados primeiro.";
+  if (!state.backend.connected) importApprovedButton.title = "Faça login para importar.";
   else if (!count) importApprovedButton.title = "Nenhuma nota aprovada aguardando importação.";
   else importApprovedButton.title = `Importar ${count} ${count === 1 ? "nota aprovada" : "notas aprovadas"}.`;
 }
@@ -720,7 +674,7 @@ async function importApprovedNotes() {
   const entries = getImportableEntries();
   if (!entries.length) return;
   if (!state.backend.connected) {
-    openBackendDialog();
+    showToast("Faça login para importar.", "error");
     return;
   }
 
