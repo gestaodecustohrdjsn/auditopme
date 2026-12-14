@@ -434,3 +434,11 @@ tr:last-child td { border-bottom: 0; }
 }
 
 .toast.warning { background: var(--warning); color: #fff; }
+
+
+/* v0.5.7 — consumo como fluxo principal */
+.consumption-failure-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+@media (max-width: 620px) {
+  .consumption-failure-actions { width: 100%; }
+  .consumption-failure-actions .btn { flex: 1; }
+}
