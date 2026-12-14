@@ -432,3 +432,5 @@ tr:last-child td { border-bottom: 0; }
   .consumption-failures-head { flex-direction: column; }
   .consumption-failures-head .btn { width: 100%; }
 }
+
+.toast.warning { background: var(--warning); color: #fff; }
