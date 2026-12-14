@@ -15,6 +15,7 @@ const failuresSection = document.querySelector("#consumption-failures");
 const failuresCount = document.querySelector("#consumption-failures-count");
 const failuresList = document.querySelector("#consumption-failures-list");
 const copyFailuresButton = document.querySelector("#consumption-copy-failures");
+const clearFailuresButton = document.querySelector("#consumption-clear-failures");
 
 const state = {
   entries: new Map(),
@@ -48,6 +49,7 @@ if (input && selectButton && dropZone) {
   importButton.addEventListener("click", importConsumption);
   results.addEventListener("click", onResultsClick);
   copyFailuresButton?.addEventListener("click", copyFailureNames);
+  clearFailuresButton?.addEventListener("click", clearFailures);
 
   window.addEventListener("auditopme:backend-connected", () => {
     loadDeparas();
@@ -440,6 +442,21 @@ function refreshFailures() {
     copyFailuresButton.disabled = !state.failedFiles.length;
     copyFailuresButton.textContent = "Copiar nomes";
   }
+}
+
+function clearFailures() {
+  if (!state.failedFiles.length || state.busy) return;
+
+  state.totalFiles = Math.max(0, state.totalFiles - state.failedFiles.length);
+  state.failedFiles = [];
+  refreshFailures();
+  updateSummary();
+
+  if (!state.entries.size && state.totalFiles === 0) {
+    summary.classList.add("hidden");
+  }
+
+  showConsumptionToast("Lista de arquivos não lidos limpa.");
 }
 
 async function copyFailureNames() {
