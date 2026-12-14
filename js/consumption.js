@@ -206,7 +206,6 @@ function renderMeta(entry) {
       <div><span>CPF</span><strong>${escapeHtml(note.paciente.cpf || "Não localizado")}</strong></div>
       <div><span>Médico(s)</span><strong>${escapeHtml((note.profissionais.medicos || []).join(" / ") || "Não localizado")}</strong></div>
       <div><span>Arquivo</span><strong>${escapeHtml(entry.fileName)}</strong></div>
-      <div><span>Valor da NF</span><strong>${money(note.nota.valorTotal)}</strong></div>
     </div>
   `;
 }
@@ -284,8 +283,9 @@ async function importConsumption() {
       if (row.status === "DUPLICATE") entry.duplicate = true;
     });
 
-    refresh();
-    batchMessage.textContent = `${result.importedNotes || 0} nota(s) importada(s) • ${result.importedItems || 0} linha(s) de item gravada(s) • ${result.duplicates || 0} duplicada(s) ignorada(s).`;
+    const message = `${result.importedNotes || 0} nota(s) importada(s) • ${result.importedItems || 0} linha(s) de item gravada(s) • ${result.duplicates || 0} duplicada(s) ignorada(s).`;
+    resetBatchAfterImport();
+    showConsumptionToast(message);
   } catch (error) {
     console.error(error);
     batchMessage.textContent = error?.message || "Falha ao importar o consumo.";
@@ -331,8 +331,7 @@ function buildConsumptionRecord(entry) {
   };
 }
 
-function clearBatch() {
-  if (state.busy) return;
+function resetBatchAfterImport() {
   state.entries.clear();
   state.sequence = 1;
   state.loteId = crypto.randomUUID();
@@ -341,7 +340,25 @@ function clearBatch() {
   results.innerHTML = "";
   summary.classList.add("hidden");
   resultsSection.classList.add("hidden");
+  input.value = "";
+}
+
+function clearBatch() {
+  if (state.busy) return;
+  resetBatchAfterImport();
   updateSummary();
+}
+
+function showConsumptionToast(message) {
+  const toast = document.querySelector("#toast");
+  if (!toast) {
+    window.alert(message);
+    return;
+  }
+  toast.textContent = message;
+  toast.className = "toast";
+  window.clearTimeout(showConsumptionToast.timer);
+  showConsumptionToast.timer = window.setTimeout(() => toast.classList.add("hidden"), 4200);
 }
 
 function setText(id, value) {
