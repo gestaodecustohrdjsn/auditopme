@@ -391,7 +391,6 @@ function buildConsumptionRecord(entry) {
 function resetBatchAfterImport() {
   state.entries.clear();
   state.sequence = 1;
-  state.failureSequence = 1;
   state.loteId = crypto.randomUUID();
   results.innerHTML = "";
   resultsSection.classList.add("hidden");
@@ -551,6 +550,7 @@ function clearFailures() {
 
   state.totalFiles = Math.max(0, state.totalFiles - state.failedFiles.length);
   state.failedFiles = [];
+  state.failureSequence = 1;
   refreshFailures();
   updateSummary();
 
